@@ -230,6 +230,13 @@ support for:
   `mesh-llm` returns HTTP `403` with a fixed host-owned message
   (`"OpenAI plugin admission rejected the exchange"`, `code: "permission_denied"`) rather than
   reflecting untrusted plugin text to clients (verified live in Suite 02 Step 36 and Suite 05 Step 18).
+- **Host Hugging Face cache inheritance (`HF_HUB_CACHE` / `HF_XET_CACHE`)**: `mesh-llm` resolves
+  writable Hub and Xet cache directories at startup (`main.rs` ->
+  `prepare_download_directories().apply_to_process_environment()`) and writes `HF_HUB_CACHE` and
+  `HF_XET_CACHE` into its own process environment before launching plugins, so spawned external
+  plugins inherit both even when all `HF_*` variables are unset in the parent environment
+  (verified live in Suite 01 Steps 8–9; `tracking: Mesh-LLM/mesh-llm#3192`,
+  `upstream: Mesh-LLM/mesh-llm#3215` closed as already covered).
 
 ---
 

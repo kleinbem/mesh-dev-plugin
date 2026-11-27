@@ -23,6 +23,7 @@ pub const ALLOWLISTED_ENV_VARS: &[&str] = &[
     "MESH_LLM_VERSION",
     "HF_HOME",
     "HF_HUB_CACHE",
+    "HF_XET_CACHE",
     "XDG_CACHE_HOME",
 ];
 
@@ -95,6 +96,8 @@ mod tests {
             ("MESH_LLM_PLUGIN_ENDPOINT".into(), "/tmp/host.sock".into()),
             ("HF_TOKEN".into(), "hf_secret".into()),
             ("HF_HOME".into(), "/var/cache/hf".into()),
+            ("HF_HUB_CACHE".into(), "/var/cache/hf/hub".into()),
+            ("HF_XET_CACHE".into(), "/var/cache/hf/xet".into()),
         ];
 
         let snap = probe_env_from(input);
@@ -114,6 +117,18 @@ mod tests {
         assert_eq!(
             snap.allowlisted_vars.get("HF_HOME").map(String::as_str),
             Some("/var/cache/hf")
+        );
+        assert_eq!(
+            snap.allowlisted_vars
+                .get("HF_HUB_CACHE")
+                .map(String::as_str),
+            Some("/var/cache/hf/hub")
+        );
+        assert_eq!(
+            snap.allowlisted_vars
+                .get("HF_XET_CACHE")
+                .map(String::as_str),
+            Some("/var/cache/hf/xet")
         );
         assert!(!snap.allowlisted_vars.contains_key("MESH_LLM_JOIN_TOKEN"));
         assert!(!snap.allowlisted_vars.contains_key("MESH_LLM_API_KEY"));
