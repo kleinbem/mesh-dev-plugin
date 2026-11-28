@@ -6,10 +6,11 @@ use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
 use mesh_dev::cli::{Cli, Command};
-use mesh_dev::mem_probe::probe_memory;
+use mesh_dev::mem_probe::{probe_memory, recommended_native_long_tokens};
 use mesh_dev::mesh_adapter::{build_app_state, build_manifest_with_options, run_mesh_plugin};
-use mesh_dev::server::serve_with_state;
+use mesh_dev::server::serve_with_state_and_api_key;
 use mesh_dev::suite::{SuiteRunOptions, run_suites};
+use mesh_dev::worker::run_worker_process;
 
 fn main() -> Result<()> {
     // Log strictly to stderr so stdout stays clean for Mesh-LLM plugin IPC and CLI JSON output.
@@ -32,6 +33,15 @@ fn main() -> Result<()> {
         let snap = probe_memory(gpu_probe);
         println!("{}", serde_json::to_string_pretty(&snap)?);
         return Ok(());
+    }
+
+    if let Some(Command::Check {
+        mesh_llm,
+        gpu_probe,
+        json,
+    }) = cli.command
+    {
+        return run_check_command(&mesh_llm, gpu_probe, json);
     }
 
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -80,15 +90,85 @@ fn main() -> Result<()> {
                     let _ = tokio::signal::ctrl_c().await;
                     shutdown_state.request_shutdown();
                 });
-                serve_with_state(listener, state).await
+                serve_with_state_and_api_key(listener, state, dev.api_key).await
             }
             Some(Command::Plugin { dev }) => run_mesh_plugin(dev).await,
+            Some(Command::Worker) => run_worker_process().await,
             None => run_mesh_plugin(cli.plugin_args).await,
-            Some(Command::Manifest { .. } | Command::MemProbe { .. }) => unreachable!(),
+            Some(Command::Manifest { .. } | Command::MemProbe { .. } | Command::Check { .. }) => {
+                unreachable!()
+            }
         }
     });
 
     // Bound runtime teardown so host EOF / SIGTERM always exits promptly.
     rt.shutdown_timeout(Duration::from_secs(2));
     result
+}
+
+fn find_ca_bundle() -> Option<String> {
+    if let Ok(p) = std::env::var("SSL_CERT_FILE")
+        && std::path::Path::new(&p).is_file()
+    {
+        return Some(p);
+    }
+    for candidate in [
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+        "/etc/ssl/cert.pem",
+    ] {
+        if std::path::Path::new(candidate).is_file() {
+            return Some(candidate.to_string());
+        }
+    }
+    None
+}
+
+fn run_check_command(
+    mesh_llm: &str,
+    gpu_probe: mesh_dev::cli::GpuProbeMode,
+    json_out: bool,
+) -> Result<()> {
+    let snap = probe_memory(gpu_probe);
+    let recommended_tokens = recommended_native_long_tokens(&snap);
+    let mesh_version = std::process::Command::new(mesh_llm)
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+    let ca_bundle = find_ca_bundle();
+    let report = serde_json::json!({
+        "mesh_llm_bin": mesh_llm,
+        "mesh_llm_version": mesh_version,
+        "ca_bundle": ca_bundle,
+        "recommended_native_long_tokens": recommended_tokens,
+        "memory": snap,
+    });
+    if json_out {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        println!(
+            "mesh-dev check: tier={:?} topology={:?} mem_avail_mb={:?} zram_kb={:?} disk_swap_kb={:?}",
+            snap.tier,
+            snap.topology,
+            snap.mem_available_kb.map(|k| k / 1024),
+            snap.zram_swap_kb,
+            snap.disk_swap_kb,
+        );
+        println!(
+            "  mesh-llm: {}",
+            mesh_version
+                .as_deref()
+                .unwrap_or("NOT FOUND (pass --mesh-llm)")
+        );
+        println!(
+            "  ca_bundle: {}",
+            ca_bundle.as_deref().unwrap_or(
+                "NONE (note: Mesh-LLM/mesh-llm#3196 affects plain-HTTP probes without CA certs)"
+            )
+        );
+        println!("  recommended MESH_DEV_NATIVE_LONG_TOKENS={recommended_tokens}");
+    }
+    Ok(())
 }

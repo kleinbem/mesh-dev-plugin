@@ -62,6 +62,20 @@ pub enum Command {
         #[arg(long, value_enum, default_value_t = GpuProbeMode::Auto)]
         gpu_probe: GpuProbeMode,
     },
+    /// Preflight check: verify `mesh-llm` binary, CA bundle, hardware tier, swap/zram, and GPU headroom.
+    Check {
+        /// Path or command name of the `mesh-llm` binary to inspect.
+        #[arg(long, env = "MESH_LLM_BIN", default_value = "mesh-llm")]
+        mesh_llm: String,
+        #[arg(long, value_enum, default_value_t = GpuProbeMode::Auto)]
+        gpu_probe: GpuProbeMode,
+        /// Output machine-readable JSON instead of human-readable report.
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    /// Internal isolated worker subprocess entrypoint.
+    #[command(name = "_worker", hide = true)]
+    Worker,
     /// Execute one or more declarative TOML E2E test suites against a real `mesh-llm` binary.
     TestSuite {
         /// Paths to `.toml` suite files.
@@ -180,6 +194,23 @@ pub struct DevArgs {
     /// Explicitly allow running on a public mesh (refused by default to prevent exposing dev fault ops).
     #[arg(long, env = "MESH_DEV_ALLOW_PUBLIC_MESH", default_value_t = false)]
     pub allow_public_mesh: bool,
+
+    /// Optional Bearer API key required on standalone `serve` `/v1/*` routes.
+    #[arg(long, env = "MESH_DEV_API_KEY")]
+    pub api_key: Option<String>,
+
+    /// Run inference inside a lazily spawned isolated `_worker` subprocess (reclaimed on `/v1/unload`
+    /// or `--idle-timeout-secs 0`).
+    #[arg(long, env = "MESH_DEV_ISOLATED_WORKER", default_value_t = false)]
+    pub isolated_worker: bool,
+
+    /// Seconds of idle time before unloading/reaping an isolated worker (`0` = reap before response EOF).
+    #[arg(long, env = "MESH_DEV_IDLE_TIMEOUT_SECS")]
+    pub idle_timeout_secs: Option<u64>,
+
+    /// Simulated MiB of RAM allocated on first inference and freed on `POST /v1/unload` (or worker exit).
+    #[arg(long, env = "MESH_DEV_SIMULATE_RAM_MB", default_value_t = 0)]
+    pub simulate_ram_mb: usize,
 }
 
 impl Default for DevArgs {
@@ -202,6 +233,10 @@ impl Default for DevArgs {
             enable_request_transform: false,
             no_virtual_model: false,
             allow_public_mesh: false,
+            api_key: None,
+            isolated_worker: false,
+            idle_timeout_secs: None,
+            simulate_ram_mb: 0,
         }
     }
 }

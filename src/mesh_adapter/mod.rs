@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use mesh_llm_plugin::inference_observation::inference_observation;
+use mesh_llm_plugin::models::ASSET_CAPABILITY;
 use mesh_llm_plugin::openai_exchange::{
     OpenAiAdmissionDecision, OpenAiExchangeDecision, OpenAiExchangeEvent, openai_exchange_hook,
 };
@@ -40,9 +41,11 @@ use crate::capabilities::{
 use crate::cli::DevArgs;
 use crate::faults::{ExchangePolicyDecision, FaultController, HealthFaultMode};
 use crate::inspector::Inspector;
+use crate::managed_models::{ManagedModelPlan, load_managed_model_plans, prepare_managed_models};
 use crate::mem_probe::read_self_rss_kb;
 use crate::models::ModelDefaults;
-use crate::server::{AppState, serve_with_state};
+use crate::server::{AppState, serve_with_state_and_api_key};
+use crate::worker::{WorkerCoordinator, serve_with_coordinator};
 
 use args::{
     AnnounceKeyArgs, ClearArgs, CreateTaskArgs, EmptyArgs, InjectCrashArgs, InjectHealthArgs,
@@ -258,6 +261,31 @@ pub fn build_plugin(
     server_handle_slot: Arc<Mutex<Option<AbortOnDrop>>>,
     observation_handle_slot: Arc<Mutex<Option<AbortOnDrop>>>,
 ) -> SimplePlugin {
+    build_plugin_with_managed(
+        endpoint_base,
+        state,
+        dev_args,
+        listener_slot,
+        server_handle_slot,
+        observation_handle_slot,
+        Vec::new(),
+        None,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_plugin_with_managed(
+    endpoint_base: String,
+    state: AppState,
+    dev_args: DevArgs,
+    listener_slot: Arc<Mutex<Option<TcpListener>>>,
+    server_handle_slot: Arc<Mutex<Option<AbortOnDrop>>>,
+    observation_handle_slot: Arc<Mutex<Option<AbortOnDrop>>>,
+    managed_plans: Vec<ManagedModelPlan>,
+    managed_config_error: Option<String>,
+    worker_coord: Option<WorkerCoordinator>,
+) -> SimplePlugin {
     let plugin_name =
         std::env::var("MESH_LLM_PLUGIN_NAME").unwrap_or_else(|_| DEFAULT_PLUGIN_NAME.to_string());
     let manifest = build_manifest_with_options(&endpoint_base, &plugin_name, &dev_args);
@@ -306,6 +334,8 @@ pub fn build_plugin(
     let init_delay_ms = dev_args.init_delay_ms;
     let init_allow_public_mesh = dev_args.allow_public_mesh;
     let startup_delay = dev_args.total_startup_delay();
+    let has_managed_models = !managed_plans.is_empty();
+    let init_managed_error = managed_config_error;
     let init_caps = negotiated_caps;
     let init_state = state.clone();
 
@@ -315,6 +345,9 @@ pub fn build_plugin(
 
     let on_init_state = state.clone();
     let on_init_obs_slot = observation_handle_slot;
+    let on_init_api_key = dev_args.api_key.clone();
+    let on_init_plans = Arc::new(Mutex::new(Some(managed_plans)));
+    let on_init_coord = worker_coord;
 
     let exchange_state = state.clone();
     let transform_state = state.clone();
@@ -331,6 +364,7 @@ pub fn build_plugin(
         .with_virtual_model_router(build_virtual_model_router(state))
         .on_initialize(move |request, _| {
             let startup_disabled = init_startup_disabled.clone();
+            let init_managed_error = init_managed_error.clone();
             let init_caps = init_caps.clone();
             let init_state = init_state.clone();
             Box::pin(async move {
@@ -355,6 +389,21 @@ pub fn build_plugin(
                 if let Some(reason) = startup_disabled {
                     return Err(PluginError::startup_disabled(reason));
                 }
+                if let Some(err) = init_managed_error {
+                    return Err(PluginError::startup_disabled(format!(
+                        "invalid managed model configuration: {err}"
+                    )));
+                }
+                if has_managed_models
+                    && !request
+                        .host_capabilities
+                        .iter()
+                        .any(|cap| cap == ASSET_CAPABILITY)
+                {
+                    return Err(PluginError::startup_disabled(format!(
+                        "managed models require host capability {ASSET_CAPABILITY}"
+                    )));
+                }
                 if !request.settings_json.trim().is_empty()
                     && let Ok(parsed) = serde_json::from_str::<Value>(&request.settings_json)
                 {
@@ -377,6 +426,9 @@ pub fn build_plugin(
             let listener_slot = listener_slot.clone();
             let server_handle_slot = server_handle_slot.clone();
             let obs_slot = on_init_obs_slot.clone();
+            let on_init_api_key = on_init_api_key.clone();
+            let on_init_coord = on_init_coord.clone();
+            let on_init_plans = on_init_plans.clone();
             let owned_ctx = context.owned();
             Box::pin(async move {
                 // Arm startup loading delay after initialization completes so `--init-delay-ms`
@@ -398,12 +450,37 @@ pub fn build_plugin(
 
                 if let Some(listener) = listener_slot.lock().await.take() {
                     let serve_state = state.clone();
+                    let api_key = on_init_api_key.clone();
+                    let coord = on_init_coord.clone();
                     let handle = tokio::spawn(async move {
-                        if let Err(err) = serve_with_state(listener, serve_state).await {
+                        let res = if let Some(coord) = coord {
+                            serve_with_coordinator(listener, coord).await
+                        } else {
+                            serve_with_state_and_api_key(listener, serve_state, api_key).await
+                        };
+                        if let Err(err) = res {
                             tracing::error!("mesh-dev HTTP server exited with error: {err:#}");
                         }
                     });
                     *server_handle_slot.lock().await = Some(AbortOnDrop::new(handle));
+                }
+
+                if let Some(plans) = on_init_plans.lock().await.take()
+                    && !plans.is_empty()
+                {
+                    let prep_state = state.clone();
+                    let prep_ctx = owned_ctx.clone();
+                    tokio::spawn(async move {
+                        match prepare_managed_models(&prep_ctx, &plans).await {
+                            Ok(prepared) => {
+                                tracing::info!(count = prepared.len(), "prepared managed model assets");
+                                prep_state.set_prepared_models(prepared);
+                            }
+                            Err(err) => {
+                                tracing::error!("failed to prepare managed model assets: {err:#}");
+                            }
+                        }
+                    });
                 }
 
                 if owned_ctx.host_supports(host_capabilities::LOCAL_INFERENCE_OBSERVATION) {
@@ -588,13 +665,14 @@ pub fn build_app_state(args: &DevArgs) -> AppState {
     };
     let faults = FaultController::new(args.unhealthy_on_start.clone(), args.total_startup_delay());
     let inspector = Inspector::new(args.ring_capacity);
-    AppState::new(
+    AppState::with_simulated_ram(
         enabled_models,
         allow_dynamic_models,
         defaults,
         args.max_concurrency,
         faults,
         inspector,
+        args.simulate_ram_mb,
     )
 }
 
@@ -604,6 +682,11 @@ pub async fn run_mesh_plugin(dev_args: DevArgs) -> Result<()> {
         std::process::exit(code);
     }
 
+    let (managed_plans, managed_config_error) = match load_managed_model_plans() {
+        Ok(plans) => (plans, None),
+        Err(err) => (Vec::new(), Some(format!("{err:#}"))),
+    };
+
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .context("bind ephemeral loopback port for mesh-dev plugin")?;
@@ -611,17 +694,23 @@ pub async fn run_mesh_plugin(dev_args: DevArgs) -> Result<()> {
     let endpoint_base = format!("http://127.0.0.1:{port}/v1");
 
     let state = build_app_state(&dev_args);
+    let worker_coord = dev_args
+        .isolated_worker
+        .then(|| WorkerCoordinator::new(dev_args.clone(), state.clone()));
     let listener_slot = Arc::new(Mutex::new(Some(listener)));
     let server_handle_slot = Arc::new(Mutex::new(None));
     let observation_handle_slot = Arc::new(Mutex::new(None));
 
-    let plugin = build_plugin(
+    let plugin = build_plugin_with_managed(
         endpoint_base,
         state.clone(),
         dev_args,
         listener_slot,
         server_handle_slot.clone(),
         observation_handle_slot.clone(),
+        managed_plans,
+        managed_config_error,
+        worker_coord.clone(),
     );
 
     let result = tokio::select! {
@@ -631,6 +720,9 @@ pub async fn run_mesh_plugin(dev_args: DevArgs) -> Result<()> {
 
     // Signal shutdown immediately so in-flight streams and background tasks exit promptly.
     state.request_shutdown();
+    if let Some(coord) = worker_coord {
+        coord.shutdown_cleanly().await;
+    }
     if let Some(mut obs_guard) = observation_handle_slot.lock().await.take()
         && let Some(handle) = obs_guard.take()
     {

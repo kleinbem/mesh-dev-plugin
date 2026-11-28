@@ -275,9 +275,15 @@ fn expand_env_str(input: &str) -> Result<String> {
             .find('}')
             .ok_or_else(|| anyhow!("unterminated ${{ in {input:?}"))?;
         let name = &after[..end];
-        let value = std::env::var(name).with_context(|| {
-            format!("environment variable {name} (used in suite config) is unset")
-        })?;
+        let value = match std::env::var(name) {
+            Ok(v) => v,
+            Err(_) if name == "REPO_ROOT" => env!("CARGO_MANIFEST_DIR").to_string(),
+            Err(e) => {
+                return Err(e).with_context(|| {
+                    format!("environment variable {name} (used in suite config) is unset")
+                });
+            }
+        };
         out.push_str(&value);
         rest = &after[end + 1..];
     }
