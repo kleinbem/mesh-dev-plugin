@@ -1,0 +1,58 @@
+name: Mutation Testing
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly Sunday 04:00 UTC mutation audit on core pure-Rust logic modules.
+    - cron: "0 4 * * 0"
+
+permissions:
+  contents: read
+
+jobs:
+  mutants:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        file:
+          - src/faults.rs
+          - src/env_probe.rs
+          - src/mem_probe.rs
+          - src/models/mod.rs
+          - src/models/tool_call_edge.rs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-mutants
+
+      - name: Run cargo-mutants on ${{ matrix.file }}
+        run: |
+          set +e
+          cargo mutants --locked -p mesh-dev --file "${{ matrix.file }}" --timeout 60 --output .
+          rc=$?
+          {
+            echo "### Mutation Testing: \`${{ matrix.file }}\`"
+            if [ -f mutants.out/outcomes.json ]; then
+              python3 - <<'PY'
+          import json
+          data = json.load(open("mutants.out/outcomes.json"))
+          counts = {}
+          for o in data.get("outcomes", []):
+              s = o.get("summary", "Unknown")
+              counts[s] = counts.get(s, 0) + 1
+          for k, v in sorted(counts.items()):
+              print(f"- **{k}**: {v}")
+          PY
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Report findings in summary without failing scheduled runs on surviving non-critical mutants.
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then
+            exit "$rc"
+          fi

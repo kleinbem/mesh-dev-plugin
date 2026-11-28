@@ -2,6 +2,8 @@
 //!
 //! Uses only the Rust standard library so it compiles in < 1s with zero dependencies.
 
+mod coverage_live;
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -346,6 +348,7 @@ fn print_usage() {
            fmt                 Format Rust and Nix files\n\
            test-rust           Run workspace clippy -D warnings + tests at idle priority\n\
            coverage            Measure LLVM line coverage with HTML report\n\
+           coverage-live       Measure diff coverage of a mesh-llm ref (unit + live suites)\n\
            archive [target]    Build release binary and package mesh-dev archive\n\
            bump <version>      Bump semver across Cargo.toml, plugin.toml, and Cargo.lock"
     );
@@ -378,6 +381,7 @@ fn main() -> ExitCode {
                 "1",
             ],
         ),
+        Some("coverage-live") => coverage_live::cmd_coverage_live(&root, &args[1..]),
         Some("archive") => cmd_archive(&root, args.get(1).map(String::as_str)),
         Some("bump") => match args.get(1) {
             Some(ver) => cmd_bump(&root, ver),
