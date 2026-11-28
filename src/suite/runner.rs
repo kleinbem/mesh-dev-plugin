@@ -205,6 +205,10 @@ pub(super) async fn run_single_suite(
 
         let child = Command::new(&opts.mesh_llm_bin)
             .args(&node_args)
+            .env_remove("HF_HUB_CACHE")
+            .env_remove("HF_XET_CACHE")
+            .env_remove("HF_HOME")
+            .env_remove("HUGGINGFACE_HUB_CACHE")
             .envs(&node.plugin_env)
             .envs(&node.node_env)
             .env("HOME", &node_home)

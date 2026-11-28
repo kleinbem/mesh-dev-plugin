@@ -83,18 +83,20 @@ expect_status = 200
 expect_json = { "choices.0.message.content|json.mem_available_kb" = { gte = 1024 }, "choices.0.message.content|json.self_rss_kb" = { gte = 100 } }
 
 [[step]]
-name = "dev/env-probe exposes allowlisted model cache var and never leaks secrets"
+name = "dev/env-probe exposes allowlisted model cache vars (including host-resolved HF caches) and never leaks secrets"
 openai = { method = "POST", path = "/v1/chat/completions", body = { model = "dev/env-probe", messages = [{ role = "user", content = "env check" }] } }
 expect_status = 200
 expect_contains = ["/tmp/mesh-dev-shared-models"]
 expect_not_contains = ["super-secret-token-never-leak"]
+expect_json = { "choices.0.message.content|json.allowlisted_vars.HF_HUB_CACHE" = { contains = "huggingface/hub" }, "choices.0.message.content|json.allowlisted_vars.HF_XET_CACHE" = { contains = "huggingface/xet" } }
 
 [[step]]
-name = "env_probe operation redacts secrets"
+name = "env_probe operation exposes host-resolved HF caches and redacts secrets"
 op = "env_probe"
 expect_status = 200
 expect_contains = ["/tmp/mesh-dev-shared-models"]
 expect_not_contains = ["super-secret-token-never-leak"]
+expect_json = { "allowlisted_vars.HF_HUB_CACHE" = { contains = "huggingface/hub" }, "allowlisted_vars.HF_XET_CACHE" = { contains = "huggingface/xet" } }
 
 [[step]]
 name = "dev/tool-call-edge streams split think and embedded tool_call tags"
