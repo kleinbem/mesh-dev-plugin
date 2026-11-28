@@ -66,6 +66,38 @@ pub struct MeshSuiteConfig {
     /// Additional `[[plugin]]` entries registered alongside `mesh-dev` (for example `layerstream`).
     #[serde(default)]
     pub extra_plugins: Vec<ExtraPluginSpec>,
+    /// Multi-node private mesh topology (`[[mesh.nodes]]`). When empty, a single node is
+    /// launched from `[mesh]` itself.
+    #[serde(default)]
+    pub nodes: Vec<NodeSpec>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct NodeSpec {
+    pub name: String,
+    #[serde(default)]
+    pub serve: bool,
+    #[serde(default)]
+    pub exclusive_gpu: bool,
+    #[serde(default)]
+    pub skip_mesh_dev: bool,
+    #[serde(default)]
+    pub skip_initial_model_wait: bool,
+    #[serde(default)]
+    pub plugin_args: Vec<String>,
+    #[serde(default)]
+    pub plugin_env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub extra_plugins: Vec<ExtraPluginSpec>,
+    #[serde(default)]
+    pub models: Vec<toml::Table>,
+    #[serde(default)]
+    pub config: Option<toml::Table>,
+    #[serde(default)]
+    pub node_env: BTreeMap<String, String>,
+    /// Name of an earlier `[[mesh.nodes]]` entry whose invite token this node joins via `--join`.
+    #[serde(default)]
+    pub join_node: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -116,6 +148,9 @@ fn default_alternate_prompt() -> String {
 #[derive(Debug, Clone, Deserialize)]
 pub struct StepSpec {
     pub name: String,
+    /// Optional target node name when `[[mesh.nodes]]` is configured (defaults to the first node).
+    #[serde(default)]
+    pub node: Option<String>,
     /// Invoke a plugin operation (`POST /api/plugins/mesh-dev/tools/<op>`).
     #[serde(default)]
     pub op: Option<String>,
@@ -297,28 +332,48 @@ impl std::error::Error for StepFailureError {
 
 pub(super) type BackgroundRequest = tokio::task::JoinHandle<Result<HttpResponse>>;
 
+#[derive(Debug, Clone)]
+pub(super) struct NodeEndpoint {
+    pub port: u16,
+    pub console_port: u16,
+    pub log_path: PathBuf,
+}
+
 /// Per-run state shared by the steps of one suite.
 pub(super) struct RunCtx {
     pub vars: BTreeMap<String, String>,
-    pub mcp_session_id: Option<String>,
+    pub mcp_sessions: BTreeMap<String, String>,
     pub mcp_req_id: u64,
     pub background_handles: Vec<tokio::task::JoinHandle<()>>,
     pub named_background: BTreeMap<String, BackgroundRequest>,
-    pub log_path: PathBuf,
+    pub nodes: BTreeMap<String, NodeEndpoint>,
+    pub default_node: String,
     pub log_marks: BTreeMap<String, usize>,
 }
 
 impl RunCtx {
-    pub fn new(log_path: PathBuf) -> Self {
+    pub fn new(default_node: String, nodes: BTreeMap<String, NodeEndpoint>) -> Self {
         Self {
             vars: BTreeMap::new(),
-            mcp_session_id: None,
+            mcp_sessions: BTreeMap::new(),
             mcp_req_id: 1,
             background_handles: Vec::new(),
             named_background: BTreeMap::new(),
-            log_path,
+            nodes,
+            default_node,
             log_marks: BTreeMap::new(),
         }
+    }
+
+    pub fn node_name<'a>(&'a self, requested: Option<&'a str>) -> &'a str {
+        requested.unwrap_or(&self.default_node)
+    }
+
+    pub fn resolve_node(&self, requested: Option<&str>) -> Result<&NodeEndpoint> {
+        let name = self.node_name(requested);
+        self.nodes
+            .get(name)
+            .ok_or_else(|| anyhow::anyhow!("unknown suite node '{name}'"))
     }
 
     pub fn abort_all(&mut self) {

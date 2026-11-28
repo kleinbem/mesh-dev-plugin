@@ -16,12 +16,13 @@ use super::assert::{
     substitute_str, toml_to_json,
 };
 use super::process::{
-    TempDirGuard, build_local_archive, create_temp_home, keep_log, owner_control_token_path,
-    render_mesh_config, stop_node, tail_file, wait_console_ready, wait_for_model,
+    TempDirGuard, allocate_free_port, build_local_archive, create_temp_home, fetch_invite_token,
+    keep_log, owner_control_token_path, render_mesh_config, stop_node, tail_file,
+    wait_console_ready, wait_for_model,
 };
 use super::spec::{
-    HttpCallSpec, HttpResponse, RunCtx, StepFailureError, StepSpec, SuiteOutcome, SuiteRunOptions,
-    SuiteSpec,
+    HttpCallSpec, HttpResponse, MeshSuiteConfig, NodeEndpoint, NodeSpec, RunCtx, StepFailureError,
+    StepSpec, SuiteOutcome, SuiteRunOptions, SuiteSpec,
 };
 
 pub(super) async fn run_single_suite(
@@ -44,101 +45,233 @@ pub(super) async fn run_single_suite(
 
     let tmp_home = create_temp_home(&spec.name)?;
     let _cleanup = TempDirGuard(tmp_home.clone());
-    let mesh_dir = tmp_home.join(".mesh-llm");
-    std::fs::create_dir_all(&mesh_dir)?;
-
     let archive_path = match &opts.archive {
         Some(path) => path.clone(),
         None => build_local_archive(&tmp_home).await?,
     };
-    let install = Command::new(&opts.mesh_llm_bin)
-        .args([
-            "plugins",
-            "install",
-            "--archive",
-            &archive_path.display().to_string(),
-            "--name",
-            "mesh-dev",
-        ])
-        .env("HOME", &tmp_home)
-        .env("XDG_CONFIG_HOME", tmp_home.join(".config"))
-        .env("XDG_DATA_HOME", tmp_home.join(".local/share"))
-        .env("XDG_CACHE_HOME", tmp_home.join(".cache"))
-        .output()
-        .await
-        .context("install mesh-dev archive")?;
-    if !install.status.success() {
-        bail!(
-            "mesh-llm plugins install failed:\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&install.stdout),
-            String::from_utf8_lossy(&install.stderr)
-        );
-    }
 
-    let config_toml = render_mesh_config(&spec.mesh, None)?;
-    let config_path = mesh_dir.join("config.toml");
-    std::fs::write(&config_path, &config_toml)?;
-
-    let validate = Command::new(&opts.mesh_llm_bin)
-        .args([
-            "config",
-            "validate",
-            "--config-path",
-            &config_path.display().to_string(),
-        ])
-        .env("HOME", &tmp_home)
-        .env("XDG_CONFIG_HOME", tmp_home.join(".config"))
-        .env("XDG_DATA_HOME", tmp_home.join(".local/share"))
-        .env("XDG_CACHE_HOME", tmp_home.join(".cache"))
-        .output()
-        .await
-        .context("validate generated mesh-llm config")?;
-    if !validate.status.success() {
-        bail!(
-            "mesh-llm config validate failed:\nstdout:\n{}\nstderr:\n{}\nConfig was:\n{config_toml}",
-            String::from_utf8_lossy(&validate.stdout),
-            String::from_utf8_lossy(&validate.stderr)
-        );
-    }
-
-    let stderr_log = tmp_home.join("mesh-llm.err");
-    let stderr_file = std::fs::File::create(&stderr_log)?;
-    let mut node_args = vec![
-        "--config".to_string(),
-        config_path.display().to_string(),
-        "--port".to_string(),
-        opts.port.to_string(),
-        "--console".to_string(),
-        opts.console_port.to_string(),
-        "--bind-port".to_string(),
-        opts.bind_port.to_string(),
-    ];
-    if !spec.mesh.serve {
-        node_args.push("--client".to_string());
-    }
-    let mut child = Command::new(&opts.mesh_llm_bin)
-        .args(&node_args)
-        .envs(&spec.mesh.plugin_env)
-        .envs(&spec.mesh.node_env)
-        .env("HOME", &tmp_home)
-        .env("XDG_CONFIG_HOME", tmp_home.join(".config"))
-        .env("XDG_DATA_HOME", tmp_home.join(".local/share"))
-        .env("XDG_CACHE_HOME", tmp_home.join(".cache"))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::from(stderr_file))
-        .kill_on_drop(true)
-        .spawn()
-        .with_context(|| format!("spawn {}", opts.mesh_llm_bin))?;
+    let node_specs: Vec<NodeSpec> = if spec.mesh.nodes.is_empty() {
+        vec![NodeSpec {
+            name: "default".to_string(),
+            serve: spec.mesh.serve,
+            exclusive_gpu: spec.mesh.exclusive_gpu,
+            skip_mesh_dev: false,
+            skip_initial_model_wait: spec.mesh.skip_initial_model_wait,
+            plugin_args: spec.mesh.plugin_args.clone(),
+            plugin_env: spec.mesh.plugin_env.clone(),
+            extra_plugins: spec.mesh.extra_plugins.clone(),
+            models: spec.mesh.models.clone(),
+            config: spec.mesh.config.clone(),
+            node_env: spec.mesh.node_env.clone(),
+            join_node: None,
+        }]
+    } else {
+        spec.mesh.nodes.clone()
+    };
 
     let ready_limit = Duration::from_millis(spec.mesh.ready_timeout_ms.unwrap_or(30_000));
-    let result = async {
-        wait_console_ready(opts.console_port, ready_limit).await?;
-        if !spec.mesh.skip_initial_model_wait {
-            wait_for_model(opts.port, "dev/echo", ready_limit).await?;
+    let mut children: Vec<tokio::process::Child> = Vec::with_capacity(node_specs.len());
+    let mut endpoints: BTreeMap<String, NodeEndpoint> = BTreeMap::new();
+    let mut invite_tokens: BTreeMap<String, String> = BTreeMap::new();
+    let mut extra_vars: BTreeMap<String, String> = BTreeMap::new();
+    let default_node = node_specs[0].name.clone();
+
+    for (idx, node) in node_specs.iter().enumerate() {
+        let node_home = if spec.mesh.nodes.is_empty() {
+            tmp_home.clone()
+        } else {
+            tmp_home.join("nodes").join(&node.name)
+        };
+        let mesh_dir = node_home.join(".mesh-llm");
+        std::fs::create_dir_all(&mesh_dir)?;
+
+        if !node.skip_mesh_dev {
+            let install = Command::new(&opts.mesh_llm_bin)
+                .args([
+                    "plugins",
+                    "install",
+                    "--archive",
+                    &archive_path.display().to_string(),
+                    "--name",
+                    "mesh-dev",
+                ])
+                .env("HOME", &node_home)
+                .env("XDG_CONFIG_HOME", node_home.join(".config"))
+                .env("XDG_DATA_HOME", node_home.join(".local/share"))
+                .env("XDG_CACHE_HOME", node_home.join(".cache"))
+                .output()
+                .await
+                .with_context(|| format!("install mesh-dev archive for node '{}'", node.name))?;
+            if !install.status.success() {
+                for c in &mut children {
+                    stop_node(c).await;
+                }
+                bail!(
+                    "mesh-llm plugins install failed for node '{}':\nstdout:\n{}\nstderr:\n{}",
+                    node.name,
+                    String::from_utf8_lossy(&install.stdout),
+                    String::from_utf8_lossy(&install.stderr)
+                );
+            }
         }
 
-        let mut ctx = RunCtx::new(stderr_log.clone());
+        let mut node_cfg = MeshSuiteConfig {
+            plugin_args: node.plugin_args.clone(),
+            plugin_env: node.plugin_env.clone(),
+            allow_inference_observation: spec.mesh.allow_inference_observation,
+            allow_peer_blocks: spec.mesh.allow_peer_blocks,
+            settings: spec.mesh.settings.clone(),
+            openai_exchange_grant: spec.mesh.openai_exchange_grant.clone(),
+            skip_initial_model_wait: node.skip_initial_model_wait,
+            exclusive_gpu: node.exclusive_gpu,
+            serve: node.serve,
+            models: node.models.clone(),
+            config: node.config.clone(),
+            node_env: node.node_env.clone(),
+            requires_env: Vec::new(),
+            env_defaults: BTreeMap::new(),
+            ready_timeout_ms: spec.mesh.ready_timeout_ms,
+            extra_plugins: node.extra_plugins.clone(),
+            nodes: Vec::new(),
+        };
+        if spec.mesh.nodes.is_empty() {
+            node_cfg = spec.mesh.clone();
+        }
+        let config_toml = render_mesh_config(&node_cfg, None)?;
+        let config_path = mesh_dir.join("config.toml");
+        std::fs::write(&config_path, &config_toml)?;
+
+        let validate = Command::new(&opts.mesh_llm_bin)
+            .args([
+                "config",
+                "validate",
+                "--config-path",
+                &config_path.display().to_string(),
+            ])
+            .env("HOME", &node_home)
+            .env("XDG_CONFIG_HOME", node_home.join(".config"))
+            .env("XDG_DATA_HOME", node_home.join(".local/share"))
+            .env("XDG_CACHE_HOME", node_home.join(".cache"))
+            .output()
+            .await
+            .with_context(|| format!("validate mesh-llm config for node '{}'", node.name))?;
+        if !validate.status.success() {
+            for c in &mut children {
+                stop_node(c).await;
+            }
+            bail!(
+                "mesh-llm config validate failed for node '{}':\nstdout:\n{}\nstderr:\n{}\nConfig was:\n{config_toml}",
+                node.name,
+                String::from_utf8_lossy(&validate.stdout),
+                String::from_utf8_lossy(&validate.stderr)
+            );
+        }
+
+        let (port, console_port, bind_port) = if idx == 0 {
+            (opts.port, opts.console_port, opts.bind_port)
+        } else {
+            (
+                allocate_free_port()?,
+                allocate_free_port()?,
+                allocate_free_port()?,
+            )
+        };
+
+        let stderr_log = node_home.join("mesh-llm.err");
+        let stderr_file = std::fs::File::create(&stderr_log)?;
+        let mut node_args = vec![
+            "--config".to_string(),
+            config_path.display().to_string(),
+            "--port".to_string(),
+            port.to_string(),
+            "--console".to_string(),
+            console_port.to_string(),
+            "--bind-port".to_string(),
+            bind_port.to_string(),
+        ];
+        if !node.serve {
+            node_args.push("--client".to_string());
+        }
+        if let Some(target_name) = &node.join_node {
+            let token = invite_tokens.get(target_name).ok_or_else(|| {
+                anyhow!(
+                    "node '{}' references join_node '{target_name}' which has not started yet",
+                    node.name
+                )
+            })?;
+            node_args.push("--join".to_string());
+            node_args.push(token.clone());
+        }
+
+        let child = Command::new(&opts.mesh_llm_bin)
+            .args(&node_args)
+            .envs(&node.plugin_env)
+            .envs(&node.node_env)
+            .env("HOME", &node_home)
+            .env("XDG_CONFIG_HOME", node_home.join(".config"))
+            .env("XDG_DATA_HOME", node_home.join(".local/share"))
+            .env("XDG_CACHE_HOME", node_home.join(".cache"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::from(stderr_file))
+            .kill_on_drop(true)
+            .spawn()
+            .with_context(|| format!("spawn {} for node '{}'", opts.mesh_llm_bin, node.name))?;
+        children.push(child);
+
+        if let Err(err) = wait_console_ready(console_port, !node.skip_mesh_dev, ready_limit).await {
+            for c in &mut children {
+                stop_node(c).await;
+            }
+            return Err(err);
+        }
+        if !node.skip_mesh_dev
+            && !node.skip_initial_model_wait
+            && let Err(err) = wait_for_model(port, "dev/echo", ready_limit).await
+        {
+            for c in &mut children {
+                stop_node(c).await;
+            }
+            return Err(err);
+        }
+
+        if !spec.mesh.nodes.is_empty()
+            && let Ok(tok) = fetch_invite_token(console_port, ready_limit).await
+        {
+            let upper = node.name.to_ascii_uppercase().replace('-', "_");
+            extra_vars.insert(format!("NODE_{upper}_TOKEN"), tok.clone());
+            invite_tokens.insert(node.name.clone(), tok);
+        }
+
+        let upper = node.name.to_ascii_uppercase().replace('-', "_");
+        extra_vars.insert(format!("NODE_{upper}_PORT"), port.to_string());
+        extra_vars.insert(
+            format!("NODE_{upper}_CONSOLE_PORT"),
+            console_port.to_string(),
+        );
+        extra_vars.insert(
+            format!("NODE_{upper}_HOME"),
+            node_home.display().to_string(),
+        );
+
+        endpoints.insert(
+            node.name.clone(),
+            NodeEndpoint {
+                port,
+                console_port,
+                log_path: stderr_log,
+            },
+        );
+    }
+
+    let default_log = endpoints
+        .get(&default_node)
+        .map(|e| e.log_path.clone())
+        .unwrap_or_else(|| tmp_home.join("mesh-llm.err"));
+
+    let result = async {
+        let mut ctx = RunCtx::new(default_node.clone(), endpoints);
+        ctx.vars.extend(extra_vars);
         ctx.vars
             .insert("NODE_HOME".into(), tmp_home.display().to_string());
         ctx.vars.insert(
@@ -158,7 +291,7 @@ pub(super) async fn run_single_suite(
         for (idx, step) in spec.steps.iter().enumerate() {
             let step_num = idx + 1;
             let t0 = Instant::now();
-            let step_res = execute_step_polled(step, opts, &mut ctx).await;
+            let step_res = execute_step_polled(step, &mut ctx).await;
 
             match (step_res, &step.expect_failure_note) {
                 (Ok(()), None) => {
@@ -189,7 +322,11 @@ pub(super) async fn run_single_suite(
                     ctx.abort_all();
                     let err_str = format!("{err:#}");
                     let first_line = err_str.lines().next().unwrap_or(&err_str).to_string();
-                    let tail = tail_file(&stderr_log, 40);
+                    let log_for_err = ctx
+                        .resolve_node(step.node.as_deref())
+                        .map(|n| n.log_path.clone())
+                        .unwrap_or_else(|_| default_log.clone());
+                    let tail = tail_file(&log_for_err, 40);
                     let wrapped = err.context(format!(
                         "step {step_num} '{}' failed\n--- mesh-llm stderr tail ---\n{tail}",
                         step.name
@@ -208,24 +345,22 @@ pub(super) async fn run_single_suite(
     }
     .await;
 
-    stop_node(&mut child).await;
+    for c in &mut children {
+        stop_node(c).await;
+    }
     if let (Err(_), Some(dir)) = (&result, &opts.keep_logs) {
-        keep_log(dir, &spec.name, &stderr_log);
+        keep_log(dir, &spec.name, &default_log);
     }
     result.map(SuiteOutcome::Passed)
 }
 
-async fn execute_step_polled(
-    step: &StepSpec,
-    opts: &SuiteRunOptions,
-    ctx: &mut RunCtx,
-) -> Result<()> {
+async fn execute_step_polled(step: &StepSpec, ctx: &mut RunCtx) -> Result<()> {
     if !step.poll {
-        return execute_step(step, opts, ctx).await;
+        return execute_step(step, ctx).await;
     }
     let deadline = Instant::now() + Duration::from_millis(step.timeout_ms.unwrap_or(20_000));
     loop {
-        match execute_step(step, opts, ctx).await {
+        match execute_step(step, ctx).await {
             Ok(()) => return Ok(()),
             Err(err) if Instant::now() >= deadline => {
                 return Err(err.context("condition not reached before timeout_ms"));
@@ -235,11 +370,12 @@ async fn execute_step_polled(
     }
 }
 
-async fn execute_step(step: &StepSpec, opts: &SuiteRunOptions, ctx: &mut RunCtx) -> Result<()> {
-    execute_action(step, opts, ctx).await?;
+async fn execute_step(step: &StepSpec, ctx: &mut RunCtx) -> Result<()> {
+    execute_action(step, ctx).await?;
     check_log(step, ctx)?;
     if let Some(mark) = &step.log_mark {
-        let len = std::fs::read_to_string(&ctx.log_path)
+        let log_path = &ctx.resolve_node(step.node.as_deref())?.log_path;
+        let len = std::fs::read_to_string(log_path)
             .map(|s| s.len())
             .unwrap_or(0);
         ctx.log_marks.insert(mark.clone(), len);
@@ -247,8 +383,11 @@ async fn execute_step(step: &StepSpec, opts: &SuiteRunOptions, ctx: &mut RunCtx)
     Ok(())
 }
 
-async fn execute_action(step: &StepSpec, opts: &SuiteRunOptions, ctx: &mut RunCtx) -> Result<()> {
+async fn execute_action(step: &StepSpec, ctx: &mut RunCtx) -> Result<()> {
     let step_timeout = Duration::from_millis(step.timeout_ms.unwrap_or(20_000));
+    let target = ctx.resolve_node(step.node.as_deref())?.clone();
+    let target_port = target.port;
+    let target_console_port = target.console_port;
 
     if let Some(ms) = step.sleep_ms {
         sleep(Duration::from_millis(ms)).await;
@@ -303,7 +442,7 @@ async fn execute_action(step: &StepSpec, opts: &SuiteRunOptions, ctx: &mut RunCt
 
     if let Some(model) = &step.wait_model {
         let model = substitute_str(model, &ctx.vars);
-        wait_for_model(opts.port, &model, step_timeout).await?;
+        wait_for_model(target_port, &model, step_timeout).await?;
         return Ok(());
     }
 
@@ -322,7 +461,7 @@ async fn execute_action(step: &StepSpec, opts: &SuiteRunOptions, ctx: &mut RunCt
             })
             .to_string();
             if let Ok(resp) = http_request(
-                opts.port,
+                target_port,
                 "POST",
                 "/v1/chat/completions",
                 &BTreeMap::new(),
@@ -407,7 +546,7 @@ async fn execute_action(step: &StepSpec, opts: &SuiteRunOptions, ctx: &mut RunCt
                 .to_string();
                 let t0 = Instant::now();
                 let resp = http_request(
-                    opts.port,
+                    target_port,
                     "POST",
                     "/v1/chat/completions",
                     &headers,
@@ -432,7 +571,7 @@ async fn execute_action(step: &StepSpec, opts: &SuiteRunOptions, ctx: &mut RunCt
         }
 
         let status_resp = http_request(
-            opts.console_port,
+            target_console_port,
             "POST",
             "/api/plugins/mesh-dev/tools/status",
             &headers,
@@ -465,7 +604,7 @@ async fn execute_action(step: &StepSpec, opts: &SuiteRunOptions, ctx: &mut RunCt
         };
         let path = format!("/api/plugins/mesh-dev/tools/{op}");
         let resp = http_request(
-            opts.console_port,
+            target_console_port,
             "POST",
             &path,
             &BTreeMap::new(),
@@ -477,20 +616,20 @@ async fn execute_action(step: &StepSpec, opts: &SuiteRunOptions, ctx: &mut RunCt
     }
 
     if let Some(call) = &step.openai {
-        return run_http_call(step, call, opts.port, step_timeout, ctx).await;
+        return run_http_call(step, call, target_port, step_timeout, ctx).await;
     }
 
     if let Some(call) = &step.console_http {
-        return run_http_call(step, call, opts.console_port, step_timeout, ctx).await;
+        return run_http_call(step, call, target_console_port, step_timeout, ctx).await;
     }
 
     if let Some(mcp) = &step.mcp {
-        ensure_mcp_session(
-            opts.console_port,
-            &mut ctx.mcp_session_id,
-            &mut ctx.mcp_req_id,
-        )
-        .await?;
+        let node_key = ctx.node_name(step.node.as_deref()).to_string();
+        let mut session_id = ctx.mcp_sessions.get(&node_key).cloned();
+        ensure_mcp_session(target_console_port, &mut session_id, &mut ctx.mcp_req_id).await?;
+        if let Some(sid) = session_id.clone() {
+            ctx.mcp_sessions.insert(node_key, sid);
+        }
         let id = ctx.mcp_req_id;
         ctx.mcp_req_id += 1;
         let params = match &mcp.params {
@@ -509,13 +648,13 @@ async fn execute_action(step: &StepSpec, opts: &SuiteRunOptions, ctx: &mut RunCt
             "Accept".into(),
             "application/json, text/event-stream".into(),
         );
-        if let Some(sid) = &ctx.mcp_session_id
+        if let Some(sid) = &session_id
             && !sid.is_empty()
         {
             headers.insert("Mcp-Session-Id".into(), sid.clone());
         }
         let mut resp = http_request(
-            opts.console_port,
+            target_console_port,
             "POST",
             "/mcp",
             &headers,

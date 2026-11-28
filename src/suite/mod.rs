@@ -215,4 +215,18 @@ sleep_ms = 1
         assert!(rendered.contains("command = \"/usr/local/bin/layerstream\""));
         assert!(rendered.contains("RUST_LOG = \"info\""));
     }
+
+    #[test]
+    fn parses_multinode_suite_and_step_node_target() {
+        let raw = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("suites/13-multinode-private-mesh.toml"),
+        )
+        .expect("read multinode suite");
+        let spec: SuiteSpec = toml::from_str(&raw).expect("parse multinode suite");
+        assert_eq!(spec.mesh.nodes.len(), 2);
+        assert_eq!(spec.mesh.nodes[0].name, "local");
+        assert_eq!(spec.mesh.nodes[1].name, "peer");
+        assert_eq!(spec.mesh.nodes[1].join_node.as_deref(), Some("local"));
+        assert_eq!(spec.steps[1].node.as_deref(), Some("peer"));
+    }
 }
