@@ -140,6 +140,15 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
 - **Upstream**: `upstream: Mesh-LLM/mesh-llm#3196`
 - **Reproducer**: Run `mesh-dev test-suite` against `mesh-llm` in a Nix sandbox without `pkgs.cacert` (or with empty `SSL_CERT_FILE`/`SSL_CERT_DIR` and closed `HTTP_PROXY`).
 
+### Bug #7 — Plugin control connection desyncs and drops with `"Plugin frame too large"` when host and plugin send concurrently
+
+- **Severity**: High (drops the plugin control connection mid-flight, causes `503` failures on active requests, and loses observation events)
+- **Location**: `mesh/crates/mesh-llm-host-runtime/src/plugin/transport.rs`
+- **Details**:
+  The host transport loop runs `tokio::select!` over `outbound_rx.recv()` and `read_envelope(&mut stream)`, which performs two non-cancel-safe `read_exact` calls (4-byte length prefix then body). When an outbound envelope (such as an `openai_exchange.v1` or observation frame) becomes ready while an inbound frame is half-read, `select!` cancels the read, discards already-consumed bytes, and the next read interprets body bytes as a >16 MiB frame length.
+- **Upstream**: `upstream: Mesh-LLM/mesh-llm#3228`
+- **Reproducer**: `suites/01-core-inference-and-inspector.toml` (overlapping plugin requests with observation + `openai_exchange_grant` enabled, asserting `expect_log_not_contains = ["Plugin frame too large"]`).
+
 ---
 
 ## Upstream Changes Under Test
