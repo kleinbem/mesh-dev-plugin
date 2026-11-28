@@ -63,6 +63,54 @@ pub struct MeshSuiteConfig {
     /// How long to wait for the console to come up (native runtimes start slower).
     #[serde(default)]
     pub ready_timeout_ms: Option<u64>,
+    /// Additional `[[plugin]]` entries registered alongside `mesh-dev` (for example `layerstream`).
+    #[serde(default)]
+    pub extra_plugins: Vec<ExtraPluginSpec>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ExtraPluginSpec {
+    pub name: String,
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub exclusive_gpu: bool,
+    #[serde(default)]
+    pub allow_inference_observation: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AlternateLoadSpec {
+    pub native_model: String,
+    pub plugin_model: String,
+    #[serde(default = "default_alternate_rounds")]
+    pub rounds: u32,
+    #[serde(default = "default_alternate_max_tokens")]
+    pub native_max_tokens: u32,
+    #[serde(default = "default_alternate_max_tokens")]
+    pub plugin_max_tokens: u32,
+    #[serde(default = "default_alternate_prompt")]
+    pub prompt: String,
+    #[serde(default)]
+    pub sleep_between_ms: Option<u64>,
+    #[serde(default)]
+    pub expect_min_unloads: Option<u64>,
+}
+
+fn default_alternate_rounds() -> u32 {
+    3
+}
+
+fn default_alternate_max_tokens() -> u32 {
+    16
+}
+
+fn default_alternate_prompt() -> String {
+    "Reply with ok.".to_string()
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -156,6 +204,14 @@ pub struct StepSpec {
     /// Exact number of log lines containing each substring.
     #[serde(default)]
     pub expect_log_count: BTreeMap<String, usize>,
+    /// Alternate native and plugin inference requests for `rounds` iterations and report
+    /// per-round latencies + `mesh-dev` unload count.
+    #[serde(default)]
+    pub alternate: Option<AlternateLoadSpec>,
+    /// Assert current NVIDIA GPU VRAM usage (MiB) is below this threshold; skips cleanly
+    /// when no NVIDIA GPU is available.
+    #[serde(default)]
+    pub expect_gpu_memory_below_mib: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

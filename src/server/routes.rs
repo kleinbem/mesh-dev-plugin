@@ -50,7 +50,22 @@ pub async fn health(State(state): State<AppState>) -> impl IntoResponse {
     )
 }
 
-pub async fn unload(State(state): State<AppState>) -> impl IntoResponse {
+pub async fn unload(State(state): State<AppState>) -> Response {
+    if let Some(reason) = state.faults.keep_memory_reason() {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({
+                "unloaded": false,
+                "reason": reason,
+                "error": {
+                    "message": reason,
+                    "type": "server_error",
+                    "code": "memory_retained",
+                },
+            })),
+        )
+            .into_response();
+    }
     let unload_count = state.record_unload();
     (
         StatusCode::OK,
@@ -59,6 +74,7 @@ pub async fn unload(State(state): State<AppState>) -> impl IntoResponse {
             "unload_count": unload_count,
         })),
     )
+        .into_response()
 }
 
 pub async fn list_models(State(state): State<AppState>) -> Response {

@@ -350,6 +350,114 @@ async fn execute_action(step: &StepSpec, opts: &SuiteRunOptions, ctx: &mut RunCt
         }
     }
 
+    if let Some(limit_mib) = step.expect_gpu_memory_below_mib {
+        match crate::mem_probe::probe_nvidia_used_mib() {
+            None => {
+                println!(
+                    "    [SKIP] {} (expect_gpu_memory_below_mib={limit_mib}: no NVIDIA GPU)",
+                    step.name
+                );
+            }
+            Some(used_mib) => {
+                anyhow::ensure!(
+                    used_mib < limit_mib,
+                    "NVIDIA GPU VRAM used {used_mib} MiB >= limit {limit_mib} MiB"
+                );
+            }
+        }
+        if step.alternate.is_none()
+            && step.op.is_none()
+            && step.openai.is_none()
+            && step.console_http.is_none()
+            && step.mcp.is_none()
+        {
+            return Ok(());
+        }
+    }
+
+    if let Some(alt) = &step.alternate {
+        let native_model = substitute_str(&alt.native_model, &ctx.vars);
+        let plugin_model = substitute_str(&alt.plugin_model, &ctx.vars);
+        let prompt = substitute_str(&alt.prompt, &ctx.vars);
+        let mut native_latencies_ms = Vec::with_capacity(alt.rounds as usize);
+        let mut plugin_latencies_ms = Vec::with_capacity(alt.rounds as usize);
+        let headers = BTreeMap::new();
+
+        for round in 1..=alt.rounds {
+            for (kind, model, max_tokens, latencies) in [
+                (
+                    "native",
+                    &native_model,
+                    alt.native_max_tokens,
+                    &mut native_latencies_ms,
+                ),
+                (
+                    "plugin",
+                    &plugin_model,
+                    alt.plugin_max_tokens,
+                    &mut plugin_latencies_ms,
+                ),
+            ] {
+                let body = json!({
+                    "model": model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "max_tokens": max_tokens,
+                    "stream": false,
+                })
+                .to_string();
+                let t0 = Instant::now();
+                let resp = http_request(
+                    opts.port,
+                    "POST",
+                    "/v1/chat/completions",
+                    &headers,
+                    Some(&body),
+                    step_timeout,
+                )
+                .await?;
+                let ms = t0.elapsed().as_millis() as u64;
+                anyhow::ensure!(
+                    resp.status == 200,
+                    "alternate round {round} ({kind} {model}) returned HTTP {}: {}",
+                    resp.status,
+                    resp.body
+                );
+                latencies.push(ms);
+                if let Some(gap) = alt.sleep_between_ms
+                    && gap > 0
+                {
+                    sleep(Duration::from_millis(gap)).await;
+                }
+            }
+        }
+
+        let status_resp = http_request(
+            opts.console_port,
+            "POST",
+            "/api/plugins/mesh-dev/tools/status",
+            &headers,
+            Some("{}"),
+            step_timeout,
+        )
+        .await;
+        let unload_count = status_resp
+            .ok()
+            .and_then(|r| serde_json::from_str::<Value>(&r.body).ok())
+            .and_then(|v| v["unload_count"].as_u64())
+            .unwrap_or(0);
+        println!(
+            "    alternate summary ({} rounds): native={:?}ms plugin={:?}ms unload_count={}",
+            alt.rounds, native_latencies_ms, plugin_latencies_ms, unload_count
+        );
+        if let Some(min_unloads) = alt.expect_min_unloads {
+            anyhow::ensure!(
+                unload_count >= min_unloads,
+                "alternate expected at least {min_unloads} unloads, observed {unload_count}"
+            );
+        }
+        return Ok(());
+    }
+
     if let Some(op) = &step.op {
         let input_json = match &step.input {
             Some(v) => substitute_json(toml_to_json(v)?, &ctx.vars).to_string(),

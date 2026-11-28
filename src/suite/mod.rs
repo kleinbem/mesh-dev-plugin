@@ -188,4 +188,31 @@ mod tests {
         }
         assert!(count >= 5, "expected at least 5 suites, found {count}");
     }
+
+    #[test]
+    fn renders_extra_plugins_in_mesh_config() {
+        let spec: SuiteSpec = toml::from_str(
+            r#"
+name = "extra-plugins-test"
+[mesh]
+exclusive_gpu = true
+[[mesh.extra_plugins]]
+name = "layerstream"
+command = "/usr/local/bin/layerstream"
+args = ["--model", "test.gguf"]
+exclusive_gpu = true
+[mesh.extra_plugins.env]
+RUST_LOG = "info"
+[[step]]
+name = "noop"
+sleep_ms = 1
+"#,
+        )
+        .expect("parse suite");
+        let rendered = process::render_mesh_config(&spec.mesh, Some("/tmp/mesh-dev")).unwrap();
+        assert!(rendered.contains("name = \"mesh-dev\""));
+        assert!(rendered.contains("name = \"layerstream\""));
+        assert!(rendered.contains("command = \"/usr/local/bin/layerstream\""));
+        assert!(rendered.contains("RUST_LOG = \"info\""));
+    }
 }

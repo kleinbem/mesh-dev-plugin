@@ -124,10 +124,44 @@ pub(super) fn render_mesh_config(cfg: &MeshSuiteConfig, command: Option<&str>) -
         plugin.insert("exclusive_gpu".into(), toml::Value::Boolean(true));
     }
 
-    root.insert(
-        "plugin".into(),
-        toml::Value::Array(vec![toml::Value::Table(plugin)]),
-    );
+    let mut plugins = vec![toml::Value::Table(plugin)];
+    for extra in &cfg.extra_plugins {
+        let mut entry = toml::Table::new();
+        entry.insert("name".into(), toml::Value::String(extra.name.clone()));
+        if let Some(cmd) = &extra.command {
+            entry.insert(
+                "command".into(),
+                expand_env_toml(toml::Value::String(cmd.clone()))?,
+            );
+        }
+        if !extra.args.is_empty() {
+            let args = extra
+                .args
+                .iter()
+                .map(|s| expand_env_toml(toml::Value::String(s.clone())))
+                .collect::<Result<Vec<_>>>()?;
+            entry.insert("args".into(), toml::Value::Array(args));
+        }
+        if !extra.env.is_empty() {
+            let mut env_tbl = toml::Table::new();
+            for (k, v) in &extra.env {
+                env_tbl.insert(k.clone(), expand_env_toml(toml::Value::String(v.clone()))?);
+            }
+            entry.insert("env".into(), toml::Value::Table(env_tbl));
+        }
+        if extra.exclusive_gpu {
+            entry.insert("exclusive_gpu".into(), toml::Value::Boolean(true));
+        }
+        if extra.allow_inference_observation {
+            entry.insert(
+                "allow_inference_observation".into(),
+                toml::Value::Boolean(true),
+            );
+        }
+        plugins.push(toml::Value::Table(entry));
+    }
+
+    root.insert("plugin".into(), toml::Value::Array(plugins));
     if !cfg.models.is_empty() {
         let models = cfg
             .models

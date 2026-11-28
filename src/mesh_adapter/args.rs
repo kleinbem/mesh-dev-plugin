@@ -77,6 +77,16 @@ fn default_mode_ok() -> String {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct SetKeepMemoryArgs {
+    /// Whether `/v1/unload` should refuse to release memory and return HTTP 503.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Optional reason string returned in the 503 payload.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct SetModelOverrideArgs {
     /// Model ID to override (e.g. `"dev/echo"`).
     pub model: String,

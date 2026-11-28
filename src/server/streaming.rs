@@ -922,6 +922,73 @@ async fn run_streaming_producer(
             .await;
         }
 
+        ResolvedBehavior::PartialGpu { gpu_ms, tail_ms } => {
+            if gpu_ms > 0 && !sleep_or_disconnect(&state, &tx, gpu_ms).await {
+                return;
+            }
+            guard.note_first_token();
+            guard.note_tokens(1);
+            let mut emitted = 1u64;
+            let first_text = json!({"phase": "gpu_released", "gpu_ms": gpu_ms}).to_string();
+            if !send_frame(
+                &tx,
+                emit_delta(
+                    req.surface,
+                    &req_id,
+                    created,
+                    &req.model,
+                    Some(&first_text),
+                    Some("assistant"),
+                    None,
+                    None,
+                    &mut responses_started,
+                ),
+            )
+            .await
+            {
+                return;
+            }
+            if tail_ms > 0 && !sleep_or_disconnect(&state, &tx, tail_ms).await {
+                return;
+            }
+            guard.note_tokens(1);
+            emitted += 1;
+            let second_text = format!(
+                "\n{}",
+                json!({"phase": "tail_complete", "tail_ms": tail_ms, "gpu_active": false})
+            );
+            if !send_frame(
+                &tx,
+                emit_delta(
+                    req.surface,
+                    &req_id,
+                    created,
+                    &req.model,
+                    Some(&second_text),
+                    None,
+                    None,
+                    None,
+                    &mut responses_started,
+                ),
+            )
+            .await
+            {
+                return;
+            }
+            finish_healthy_stream(
+                &tx,
+                guard,
+                &req,
+                &req_id,
+                created,
+                prompt_tokens,
+                emitted,
+                "stop",
+                &mut responses_started,
+            )
+            .await;
+        }
+
         ResolvedBehavior::EnvProbe => {
             let payload = serde_json::to_string(&probe_env()).unwrap_or_else(|_| "{}".to_string());
             guard.note_first_token();

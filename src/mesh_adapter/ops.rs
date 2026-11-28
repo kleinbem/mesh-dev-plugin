@@ -15,7 +15,7 @@ use super::VERSION;
 use super::args::{
     AnnounceKeyArgs, ClearArgs, CreateTaskArgs, EmptyArgs, InjectCrashArgs, InjectHealthArgs,
     InjectHttpFaultArgs, InspectRecentArgs, NegotiatedCaps, PeerBlockArgs, PublishStatusArgs,
-    SendChannelArgs, SetModelOverrideArgs,
+    SendChannelArgs, SetKeepMemoryArgs, SetModelOverrideArgs,
 };
 use super::observation::spawn_observation_task_with_ack;
 use crate::capabilities::{RFC8032_DEMO_KEY, SharedTaskStore, create_tracked_task};
@@ -268,6 +268,30 @@ pub(super) fn register_operations(
                     Ok(json!({
                         "applied": true,
                         "exchange_policy": args,
+                    }))
+                })
+            },
+        );
+    }
+
+    // set_keep_memory
+    {
+        let state = state.clone();
+        router.add_json_default::<SetKeepMemoryArgs, Value, _>(
+            json_schema_operation::<SetKeepMemoryArgs>(
+                "set_keep_memory",
+                "Retain plugin memory after inference so POST /v1/unload immediately returns HTTP 503 with reason instead of unloading.",
+            ),
+            move |args, _ctx| {
+                let state = state.clone();
+                Box::pin(async move {
+                    state
+                        .faults
+                        .set_keep_memory(args.enabled, args.reason.clone());
+                    Ok(json!({
+                        "applied": true,
+                        "keep_memory": args.enabled,
+                        "reason": state.faults.keep_memory_reason(),
                     }))
                 })
             },
