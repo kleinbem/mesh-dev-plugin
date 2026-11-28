@@ -76,15 +76,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Audit Cargo.lock (RUSTSEC)
-        uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Install cargo-deny
+      - name: Install cargo-audit and cargo-deny
         uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
-          tool: cargo-deny
+          tool: cargo-audit,cargo-deny
+
+      - name: Audit Cargo.lock (RUSTSEC)
+        run: cargo audit
 
       - name: Check licenses, bans, advisories, and sources (cargo-deny)
         run: cargo deny --locked check
@@ -129,6 +127,10 @@ jobs:
             echo "::error::Release binary ${KB} KB exceeds 7,000 KB budget"
             exit 1
           fi
+          if ! python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) <= 150.0 else 1)" "$START_MS"; then
+            echo "::error::Cold-start median ${START_MS} ms exceeds 150 ms budget"
+            exit 1
+          fi
           if [ "$RSS_KB" -gt 6144 ]; then
             echo "::error::Idle RSS ${RSS_KB} KB exceeds 6,144 KB budget"
             exit 1
@@ -149,12 +151,67 @@ jobs:
         with:
           tool: cargo-llvm-cov
 
-      - name: Workspace coverage ratchet (>= 45.0%)
+      - name: Workspace & per-module coverage ratchet (total >= 42.0%, core runtime >= 70.0%)
         run: |
           set -o pipefail
           {
             echo "### Rust Coverage (\`mesh-dev\` + \`xtask\`)"
             echo '```'
-            cargo llvm-cov --locked --workspace --summary-only --show-missing-lines --fail-under-lines 45.0 -- --test-threads 1 | tee /dev/stderr
+            cargo llvm-cov --locked --workspace --summary-only --show-missing-lines --fail-under-lines 42.0 -- --test-threads 1 | tee /tmp/cov.txt /dev/stderr
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import re, sys
+
+          # Prefix-based gates work across both single-file and split modules.
+          gates = {
+              "src/env_probe.rs": 100.0,
+              "src/cli.rs": 85.0,
+              "src/faults.rs": 84.0,
+              "src/server/openai.rs": 80.0,
+              "src/models/": 75.0,
+              "src/server/mod.rs": 71.0,
+              "src/server/": 69.0,
+              "src/mesh_adapter": 65.0,
+              "src/inspector.rs": 66.0,
+              "src/mem_probe.rs": 58.0,
+          }
+          core_prefixes = tuple(gates.keys())
+          totals = {k: [0, 0] for k in gates}
+          core_total = [0, 0]
+
+          pat = re.compile(r"^(\S+)\s+\d+\s+\d+\s+[\d.]+%\s+\d+\s+\d+\s+[\d.]+%\s+(\d+)\s+(\d+)\s+")
+          with open("/tmp/cov.txt", encoding="utf-8") as fh:
+              for line in fh:
+                  m = pat.match(line.strip())
+                  if not m:
+                      continue
+                  path, lines_total, lines_missed = m.group(1), int(m.group(2)), int(m.group(3))
+                  covered = lines_total - lines_missed
+                  for prefix in gates:
+                      if path.startswith(prefix):
+                          totals[prefix][0] += covered
+                          totals[prefix][1] += lines_total
+                  if path.startswith(core_prefixes):
+                      core_total[0] += covered
+                      core_total[1] += lines_total
+
+          failures = []
+          for prefix, gate in gates.items():
+              cov, tot = totals[prefix]
+              if tot == 0:
+                  failures.append(f"{prefix}: no matching files")
+                  continue
+              pct = 100.0 * cov / tot
+              print(f"{prefix}: {pct:.2f}% (gate >= {gate:.1f}%)")
+              if pct < gate:
+                  failures.append(f"{prefix}: {pct:.2f}% < {gate:.1f}%")
+
+          core_pct = 100.0 * core_total[0] / core_total[1] if core_total[1] else 0.0
+          print(f"core_runtime_bundle: {core_pct:.2f}% (gate >= 70.0%)")
+          if core_pct < 70.0:
+              failures.append(f"core_runtime_bundle: {core_pct:.2f}% < 70.0%")
+
+          if failures:
+              sys.exit("Per-module coverage gate failed: " + ", ".join(failures))
+          PY

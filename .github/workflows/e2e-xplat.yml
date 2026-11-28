@@ -107,19 +107,23 @@ jobs:
             https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf
           echo "MESH_DEV_NATIVE_GGUF=${{ runner.temp }}/qwen.gguf" >> "$GITHUB_ENV"
 
-      - name: Run live E2E suites (${{ inputs.repeat }}x)
+      - name: Run live E2E suites
         shell: bash
+        env:
+          SUITES: ${{ inputs.suites }}
+          REPEAT: ${{ inputs.repeat }}
         run: |
           EXE=""
           [ "${{ runner.os }}" = "Windows" ] && EXE=".exe"
           LOGS="${{ runner.temp }}/logs"
           mkdir -p "$LOGS"
           cd mesh-dev-plugin
+          read -r -a suite_args <<< "$SUITES"
           status=0
           ./target/release/mesh-dev${EXE} test-suite \
-            ${{ inputs.suites }} \
+            "${suite_args[@]}" \
             --mesh-llm "${{ github.workspace }}/mesh-llm/target/debug/mesh-llm${EXE}" \
-            --repeat "${{ inputs.repeat }}" \
+            --repeat "$REPEAT" \
             --keep-logs "$LOGS" 2>&1 \
             | grep -E "^(===|  \[|PASS|FAIL|SKIP|ALL|Error|  - )|failed|expected|missing|unexpected|kept at|backend" || status=1
           for f in "$LOGS"/*; do

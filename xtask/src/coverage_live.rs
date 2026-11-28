@@ -176,17 +176,63 @@ fn inline_test_lines(root: &Path, rel: &str) -> BTreeSet<usize> {
         return BTreeSet::new();
     };
     let lines: Vec<&str> = src.lines().collect();
-    for (idx, line) in lines.iter().enumerate() {
-        if line.trim() == "#[cfg(test)]"
+    let mut excluded = BTreeSet::new();
+    let mut idx = 0usize;
+    while idx < lines.len() {
+        if lines[idx].trim() == "#[cfg(test)]"
             && let Some(next) = lines.get(idx + 1)
         {
             let nt = next.trim_start();
             if nt.starts_with("mod ") || nt.starts_with("pub mod ") || nt.starts_with("pub(") {
-                return ((idx + 1)..=lines.len()).collect();
+                let mut depth = 0isize;
+                let mut opened = false;
+                for (j, line) in lines.iter().enumerate().skip(idx) {
+                    excluded.insert(j + 1);
+                    for ch in line.chars() {
+                        if ch == '{' {
+                            depth += 1;
+                            opened = true;
+                        } else if ch == '}' {
+                            depth -= 1;
+                        }
+                    }
+                    if opened && depth <= 0 {
+                        idx = j + 1;
+                        break;
+                    }
+                }
+                if !opened || depth > 0 {
+                    break;
+                }
+                continue;
             }
         }
+        idx += 1;
     }
-    BTreeSet::new()
+    excluded
+}
+
+fn remove_profraw_files(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            remove_profraw_files(&p);
+        } else if p.extension().and_then(|e| e.to_str()) == Some("profraw") {
+            let _ = fs::remove_file(&p);
+        }
+    }
+}
+
+fn repo_cache_slug(repo: &str) -> String {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for b in repo.as_bytes() {
+        hash ^= u64::from(*b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("mesh-llm-{hash:016x}")
 }
 
 pub fn parse_lcov(lcov_text: &str, root: &Path) -> BTreeMap<String, BTreeMap<usize, u64>> {
@@ -249,9 +295,24 @@ pub fn cmd_coverage_live(root: &Path, raw_args: &[String]) -> Result<(), String>
     fs::create_dir_all(&cache_root).map_err(|e| format!("create cache dir: {e}"))?;
 
     let mesh_dir = match args.mesh_llm_dir {
-        Some(dir) => dir,
+        Some(dir) => {
+            if args.mesh_llm_ref != "HEAD" {
+                let head = git_output(&dir, &["rev-parse", "HEAD"])?;
+                let wanted = git_output(&dir, &["rev-parse", &args.mesh_llm_ref])?;
+                if head.trim() != wanted.trim() {
+                    return Err(format!(
+                        "--mesh-llm-dir {} is at HEAD {}, which does not match --mesh-llm-ref {} ({})",
+                        dir.display(),
+                        head.trim(),
+                        args.mesh_llm_ref,
+                        wanted.trim()
+                    ));
+                }
+            }
+            dir
+        }
         None => {
-            let dir = cache_root.join("mesh-llm");
+            let dir = cache_root.join(repo_cache_slug(&args.mesh_llm_repo));
             if !dir.exists() {
                 run(Command::new("git")
                     .args(["clone", "-q", &args.mesh_llm_repo])
@@ -261,14 +322,20 @@ pub fn cmd_coverage_live(root: &Path, raw_args: &[String]) -> Result<(), String>
                     .current_dir(&dir)
                     .args(["fetch", "-q", "origin"]))?;
             }
+            let remote_ref = format!("origin/{}^{{commit}}", args.mesh_llm_ref);
+            let direct_ref = format!("{}^{{commit}}", args.mesh_llm_ref);
+            let resolved = git_output(&dir, &["rev-parse", "--verify", &remote_ref])
+                .or_else(|_| git_output(&dir, &["rev-parse", "--verify", &direct_ref]))?;
             run(Command::new("git").current_dir(&dir).args([
                 "checkout",
                 "-q",
-                &args.mesh_llm_ref,
+                "--detach",
+                resolved.trim(),
             ]))?;
             dir
         }
     };
+    let mesh_dir = fs::canonicalize(&mesh_dir).unwrap_or(mesh_dir);
 
     run(Command::new("git").current_dir(&mesh_dir).args([
         "fetch",
@@ -283,10 +350,17 @@ pub fn cmd_coverage_live(root: &Path, raw_args: &[String]) -> Result<(), String>
 
     let gguf = cache_root.join("Qwen3-0.6B-Q4_K_M.gguf");
     if !gguf.exists() {
-        run(Command::new("curl")
+        let gguf_tmp = gguf.with_extension("gguf.part");
+        let _ = fs::remove_file(&gguf_tmp);
+        if let Err(err) = run(Command::new("curl")
             .args(["-fsSL", "-o"])
-            .arg(&gguf)
-            .arg(DEFAULT_GGUF_URL))?;
+            .arg(&gguf_tmp)
+            .arg(DEFAULT_GGUF_URL))
+        {
+            let _ = fs::remove_file(&gguf_tmp);
+            return Err(err);
+        }
+        fs::rename(&gguf_tmp, &gguf).map_err(|e| format!("rename downloaded gguf: {e}"))?;
     }
 
     let out_dir = cache_root.join("out");
@@ -304,6 +378,7 @@ pub fn cmd_coverage_live(root: &Path, raw_args: &[String]) -> Result<(), String>
     }
     run(&mut clean_cmd)?;
 
+    let mut collection_failures: Vec<String> = Vec::new();
     for pkg in ["mesh-llm-config", "mesh-llm-host-runtime"] {
         let mut t = Command::new("cargo");
         t.current_dir(&mesh_dir)
@@ -313,7 +388,9 @@ pub fn cmd_coverage_live(root: &Path, raw_args: &[String]) -> Result<(), String>
         for (k, v) in &cov_env {
             t.env(k, v);
         }
-        let _ = run(&mut t);
+        if let Err(err) = run(&mut t) {
+            collection_failures.push(format!("unit tests ({pkg}): {err}"));
+        }
     }
 
     let mut u_rep = Command::new("cargo");
@@ -326,6 +403,15 @@ pub fn cmd_coverage_live(root: &Path, raw_args: &[String]) -> Result<(), String>
     }
     run(&mut u_rep)?;
 
+    let cov_target = cov_env
+        .iter()
+        .find(|(k, _)| k == "CARGO_LLVM_COV_TARGET_DIR")
+        .map(|(_, v)| PathBuf::from(v))
+        .unwrap_or_else(|| mesh_dir.join("target"));
+    // Remove unit-stage raw profiles while keeping instrumented binaries so live.lcov
+    // reflects only hits from the live suite run.
+    remove_profraw_files(&cov_target);
+
     let mut build_mesh = Command::new("cargo");
     build_mesh
         .current_dir(&mesh_dir)
@@ -336,11 +422,6 @@ pub fn cmd_coverage_live(root: &Path, raw_args: &[String]) -> Result<(), String>
     }
     run(&mut build_mesh)?;
 
-    let cov_target = cov_env
-        .iter()
-        .find(|(k, _)| k == "CARGO_LLVM_COV_TARGET_DIR")
-        .map(|(_, v)| PathBuf::from(v))
-        .unwrap_or_else(|| mesh_dir.join("target"));
     let mesh_bin = cov_target.join("debug/mesh-llm");
 
     let runtime_cache = cache_root.join("runtime-cache");
@@ -376,7 +457,9 @@ pub fn cmd_coverage_live(root: &Path, raw_args: &[String]) -> Result<(), String>
     for (k, v) in &cov_env {
         suite_cmd.env(k, v);
     }
-    let _ = run(&mut suite_cmd);
+    if let Err(err) = run(&mut suite_cmd) {
+        collection_failures.push(format!("live suite run: {err}"));
+    }
 
     let mut l_rep = Command::new("cargo");
     l_rep
@@ -465,6 +548,12 @@ pub fn cmd_coverage_live(root: &Path, raw_args: &[String]) -> Result<(), String>
         fmt_pct(tot[2], tot[0]),
         fmt_pct(tot[3], tot[0]),
     );
+    if !collection_failures.is_empty() {
+        return Err(format!(
+            "coverage collection failed: {}",
+            collection_failures.join("; ")
+        ));
+    }
     Ok(())
 }
 
