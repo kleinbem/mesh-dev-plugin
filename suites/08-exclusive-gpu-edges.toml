@@ -16,11 +16,16 @@ RUST_LOG = "info"
 [[mesh.models]]
 model = "native-a"
 hardware = { model_path = "${MESH_DEV_NATIVE_GGUF}" }
+# Small context: at the default one each 0.6B model reserves 14 GB of KV cache, so two don't fit a 24 GB GPU.
+model_fit = { ctx_size = 2048 }
+throughput = { parallel = 1 }
 lifecycle = { load = "on_demand", idle_timeout_secs = 0 }
 
 [[mesh.models]]
 model = "native-b"
 hardware = { model_path = "${MESH_DEV_NATIVE_GGUF}" }
+model_fit = { ctx_size = 2048 }
+throughput = { parallel = 1 }
 lifecycle = { load = "on_demand", idle_timeout_secs = 0 }
 
 # --- Two on-demand native models ------------------------------------------------------

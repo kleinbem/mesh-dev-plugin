@@ -18,12 +18,17 @@ RUST_LOG = "info"
 [[mesh.models]]
 model = "native-qwen"
 hardware = { model_path = "${MESH_DEV_NATIVE_GGUF}" }
+# Small context: at the default one each 0.6B model reserves 14 GB of KV cache, so two don't fit a 24 GB GPU.
+model_fit = { ctx_size = 2048 }
+throughput = { parallel = 1 }
 lifecycle = { load = "on_demand", idle_timeout_secs = 0 }
 
 # Pinned: loads at startup and must never be unloaded by a handoff.
 [[mesh.models]]
 model = "native-pinned"
 hardware = { model_path = "${MESH_DEV_NATIVE_GGUF}" }
+model_fit = { ctx_size = 2048 }
+throughput = { parallel = 1 }
 
 [mesh.openai_exchange_grant]
 endpoints = ["chat_completions"]
@@ -161,7 +166,7 @@ expect_status = 200
 
 [[step]]
 name = "RST: long native request keeps the model busy"
-openai = { method = "POST", path = "/v1/chat/completions", body = { model = "native-qwen", max_tokens = 96, messages = [{ role = "user", content = "Count slowly from one to one hundred." }] }, background = "busy-rst" }
+openai = { method = "POST", path = "/v1/chat/completions", body = { model = "native-qwen", max_tokens = 1024, messages = [{ role = "user", content = "Count from one to two thousand, one number per line." }] }, background = "busy-rst" }
 timeout_ms = 180000
 log_mark = "disconnect-rst"
 
@@ -202,7 +207,7 @@ expect_status = 200
 
 [[step]]
 name = "FIN: long native request keeps the model busy"
-openai = { method = "POST", path = "/v1/chat/completions", body = { model = "native-qwen", max_tokens = 96, messages = [{ role = "user", content = "Count slowly from one to one hundred." }] }, background = "busy-fin" }
+openai = { method = "POST", path = "/v1/chat/completions", body = { model = "native-qwen", max_tokens = 1024, messages = [{ role = "user", content = "Count from one to two thousand, one number per line." }] }, background = "busy-fin" }
 timeout_ms = 180000
 log_mark = "disconnect-fin"
 
@@ -243,10 +248,11 @@ timeout_ms = 180000
 expect_status = 200
 
 # --- Warm native request selected before a handoff (review point 2) -------------------
+# The long native requests run 1024 tokens so they are still going on a fast GPU, not only on CPU.
 
 [[step]]
 name = "long native request holds the lease"
-openai = { method = "POST", path = "/v1/chat/completions", body = { model = "native-qwen", max_tokens = 48, messages = [{ role = "user", content = "Count slowly from one to fifty." }] }, background = "warm-1" }
+openai = { method = "POST", path = "/v1/chat/completions", body = { model = "native-qwen", max_tokens = 1024, messages = [{ role = "user", content = "Count from one to two thousand, one number per line." }] }, background = "warm-1" }
 timeout_ms = 240000
 
 [[step]]
@@ -258,6 +264,10 @@ timeout_ms = 240000
 name = "warm native request arrives behind the queued handoff"
 openai = { method = "POST", path = "/v1/chat/completions", body = { model = "native-qwen", max_tokens = 4, messages = [{ role = "user", content = "warm" }] }, background = "warm-2" }
 timeout_ms = 300000
+
+[[step]]
+name = "first native request is still running"
+expect_pending = "warm-1"
 
 [[step]]
 name = "first native request finishes"
