@@ -410,8 +410,7 @@ async fn declarative_plugin_macro_exercises_all_arms_and_reproduces_http_tool_le
 }
 
 #[tokio::test]
-async fn missing_local_channels_capability_returns_invalid_request_before_protocol_check()
--> Result<()> {
+async fn missing_local_channels_capability_returns_startup_disabled() -> Result<()> {
     let plugin = build_dsl_probe_plugin(
         Arc::new(AtomicBool::new(false)),
         Arc::new(AtomicUsize::new(0)),
@@ -424,10 +423,8 @@ async fn missing_local_channels_capability_returns_invalid_request_before_protoc
     ));
     let mut host = LocalStream::Memory(host_half);
 
-    // WORKAROUND(mesh-llm-plugin): Even with an incompatible host_protocol_version,
-    // PluginRuntime checks `host_capabilities::unsupported_requirement` first and returns
-    // -32600 (INVALID_REQUEST) instead of -32010 (STARTUP_DISABLED_ERROR_CODE) on v0.80.0
-    // (upstream: Mesh-LLM/mesh-llm#3189). Flip to -32010 once #3189 merges and Cargo.toml bumps.
+    // Verified fixed in Mesh-LLM/mesh-llm#3189: missing required host capabilities now
+    // return STARTUP_DISABLED_ERROR_CODE (-32010) instead of INVALID_REQUEST (-32600).
     let init = exchange(
         &mut host,
         1,
@@ -442,7 +439,7 @@ async fn missing_local_channels_capability_returns_invalid_request_before_protoc
     let proto::envelope::Payload::ErrorResponse(err) = init else {
         bail!("expected ErrorResponse, got {init:?}");
     };
-    assert_eq!(err.code, -32600);
+    assert_eq!(err.code, -32010);
     assert!(err.message.contains("local_channels.v1"), "{}", err.message);
     let _ = timeout(Duration::from_secs(3), runtime).await??;
     Ok(())

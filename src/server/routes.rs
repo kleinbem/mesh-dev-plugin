@@ -50,6 +50,17 @@ pub async fn health(State(state): State<AppState>) -> impl IntoResponse {
     )
 }
 
+pub async fn unload(State(state): State<AppState>) -> impl IntoResponse {
+    let unload_count = state.record_unload();
+    (
+        StatusCode::OK,
+        Json(json!({
+            "unloaded": true,
+            "unload_count": unload_count,
+        })),
+    )
+}
+
 pub async fn list_models(State(state): State<AppState>) -> Response {
     let loading_remaining_ms = state.faults.loading_remaining_ms();
     if loading_remaining_ms > 0 {
@@ -98,7 +109,7 @@ pub async fn list_models(State(state): State<AppState>) -> Response {
     }
 
     let created = unix_now_ms() / 1000;
-    let data: Vec<Value> = state
+    let mut data: Vec<Value> = state
         .enabled_models
         .iter()
         .map(|id| {
@@ -112,6 +123,18 @@ pub async fn list_models(State(state): State<AppState>) -> Response {
             })
         })
         .collect();
+    for m in state.prepared_models() {
+        if !state.enabled_models.iter().any(|id| id == &m.advertised_id) {
+            data.push(json!({
+                "id": m.advertised_id,
+                "object": "model",
+                "created": created,
+                "owned_by": "mesh-dev",
+                "availability": "ready",
+                "workload_class": "causal_generation",
+            }));
+        }
+    }
 
     (
         StatusCode::OK,
@@ -257,6 +280,8 @@ async fn handle_inference(state: AppState, headers: HeaderMap, req: NormalizedRe
             None,
         );
     }
+
+    state.ensure_simulated_ram();
 
     let active_override = state.faults.take_model_override(&req.model);
     let override_applied = active_override

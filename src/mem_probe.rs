@@ -14,6 +14,37 @@ use serde::{Deserialize, Serialize};
 use crate::cli::GpuProbeMode;
 
 const NVIDIA_SMI_TIMEOUT: Duration = Duration::from_millis(500);
+const KIB_PER_GIB: u64 = 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryTier {
+    /// <= 12 GiB total RAM.
+    Edge,
+    /// 12..48 GiB total RAM.
+    Standard,
+    /// >= 48 GiB total RAM.
+    High,
+}
+
+impl MemoryTier {
+    pub fn from_total_kb(total_kb: u64) -> Self {
+        if total_kb == 0 || total_kb <= 12 * KIB_PER_GIB {
+            Self::Edge
+        } else if total_kb < 48 * KIB_PER_GIB {
+            Self::Standard
+        } else {
+            Self::High
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryTopology {
+    Unified,
+    Discrete,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MemorySnapshot {
@@ -24,8 +55,14 @@ pub struct MemorySnapshot {
     pub mem_available_kb: Option<u64>,
     pub swap_total_kb: Option<u64>,
     pub swap_free_kb: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zram_swap_kb: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disk_swap_kb: Option<u64>,
     pub self_rss_kb: Option<u64>,
     pub unified_memory: bool,
+    pub tier: MemoryTier,
+    pub topology: MemoryTopology,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gpu: Option<GpuMemoryInfo>,
 }
@@ -64,6 +101,13 @@ pub fn probe_memory(mode: GpuProbeMode) -> MemorySnapshot {
     let meminfo = read_proc_meminfo();
     let self_rss_kb = read_self_rss_kb();
     let unified_memory = detect_tegra_uma();
+    let (zram_swap_kb, disk_swap_kb) = read_proc_swaps();
+    let tier = MemoryTier::from_total_kb(meminfo.mem_total_kb.unwrap_or(0));
+    let topology = if unified_memory {
+        MemoryTopology::Unified
+    } else {
+        MemoryTopology::Discrete
+    };
 
     let gpu = match mode {
         GpuProbeMode::Off => None,
@@ -80,9 +124,50 @@ pub fn probe_memory(mode: GpuProbeMode) -> MemorySnapshot {
         mem_available_kb: meminfo.mem_available_kb,
         swap_total_kb: meminfo.swap_total_kb,
         swap_free_kb: meminfo.swap_free_kb,
+        zram_swap_kb,
+        disk_swap_kb,
         self_rss_kb,
         unified_memory,
+        tier,
+        topology,
         gpu,
+    }
+}
+
+fn read_proc_swaps() -> (Option<u64>, Option<u64>) {
+    let Ok(raw) = fs::read_to_string("/proc/swaps") else {
+        return (None, None);
+    };
+    Some(parse_proc_swaps(&raw))
+        .map(|(z, d)| (Some(z), Some(d)))
+        .unwrap_or((None, None))
+}
+
+pub fn parse_proc_swaps(raw: &str) -> (u64, u64) {
+    let mut zram_kb = 0u64;
+    let mut disk_kb = 0u64;
+    for line in raw.lines().skip(1) {
+        let mut cols = line.split_whitespace();
+        let Some(name) = cols.next() else { continue };
+        let _kind = cols.next();
+        let Some(size_kb) = cols.next().and_then(|s| s.parse::<u64>().ok()) else {
+            continue;
+        };
+        if name.contains("zram") {
+            zram_kb = zram_kb.saturating_add(size_kb);
+        } else {
+            disk_kb = disk_kb.saturating_add(size_kb);
+        }
+    }
+    (zram_kb, disk_kb)
+}
+
+/// Recommended `MESH_DEV_NATIVE_LONG_TOKENS` for GPU vs CPU E2E suites.
+pub fn recommended_native_long_tokens(snap: &MemorySnapshot) -> u32 {
+    if snap.gpu.is_some() && snap.topology == MemoryTopology::Discrete {
+        900
+    } else {
+        96
     }
 }
 

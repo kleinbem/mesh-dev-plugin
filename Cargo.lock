@@ -915,7 +915,7 @@ dependencies = [
 [[package]]
 name = "mesh-llm-config"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/mesh-llm.git?rev=ea3d3e5c68bd45f00dda05dd7f216a9070c2534d#ea3d3e5c68bd45f00dda05dd7f216a9070c2534d"
+source = "git+https://github.com/Mesh-LLM/mesh-llm.git?rev=74c8765c95b737e1f00cea67c021fa0720452195#74c8765c95b737e1f00cea67c021fa0720452195"
 dependencies = [
  "anyhow",
  "dirs",
@@ -935,7 +935,7 @@ dependencies = [
 [[package]]
 name = "mesh-llm-plugin"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/mesh-llm.git?rev=ea3d3e5c68bd45f00dda05dd7f216a9070c2534d#ea3d3e5c68bd45f00dda05dd7f216a9070c2534d"
+source = "git+https://github.com/Mesh-LLM/mesh-llm.git?rev=74c8765c95b737e1f00cea67c021fa0720452195#74c8765c95b737e1f00cea67c021fa0720452195"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -953,7 +953,7 @@ dependencies = [
 [[package]]
 name = "mesh-llm-types"
 version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/mesh-llm.git?rev=ea3d3e5c68bd45f00dda05dd7f216a9070c2534d#ea3d3e5c68bd45f00dda05dd7f216a9070c2534d"
+source = "git+https://github.com/Mesh-LLM/mesh-llm.git?rev=74c8765c95b737e1f00cea67c021fa0720452195#74c8765c95b737e1f00cea67c021fa0720452195"
 dependencies = [
  "hex",
  "serde",
@@ -1527,8 +1527,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-model-artifact"
-version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/mesh-llm.git?rev=ea3d3e5c68bd45f00dda05dd7f216a9070c2534d#ea3d3e5c68bd45f00dda05dd7f216a9070c2534d"
+version = "0.80.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b31278a3f2f79420ce7a248dd313d94a0fa4a69b0c8b0e549c9196f46166136c"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1539,16 +1540,18 @@ dependencies = [
 
 [[package]]
 name = "skippy-model-ref"
-version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/mesh-llm.git?rev=ea3d3e5c68bd45f00dda05dd7f216a9070c2534d#ea3d3e5c68bd45f00dda05dd7f216a9070c2534d"
+version = "0.80.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ad24b5b9e4a978c3b1458266609b1aaef2f54462d6fb07b48d3db78e05376ff"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "skippy-native-runtime"
-version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/mesh-llm.git?rev=ea3d3e5c68bd45f00dda05dd7f216a9070c2534d#ea3d3e5c68bd45f00dda05dd7f216a9070c2534d"
+version = "0.80.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3366f935847d6c7ac691a75d43eb1d37a104cb819ae250ad0fa0d47a7cee402e"
 dependencies = [
  "anyhow",
  "hex",
@@ -1559,8 +1562,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-protocol"
-version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/mesh-llm.git?rev=ea3d3e5c68bd45f00dda05dd7f216a9070c2534d#ea3d3e5c68bd45f00dda05dd7f216a9070c2534d"
+version = "0.80.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6feed41812f456d0c446a88295ef1503545d3d9a7a847a26fa7d24599ac4da41"
 dependencies = [
  "prost",
  "prost-build",
@@ -1571,8 +1575,9 @@ dependencies = [
 
 [[package]]
 name = "skippy-tokenizer"
-version = "0.80.0"
-source = "git+https://github.com/Mesh-LLM/mesh-llm.git?rev=ea3d3e5c68bd45f00dda05dd7f216a9070c2534d#ea3d3e5c68bd45f00dda05dd7f216a9070c2534d"
+version = "0.80.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d31f1372619f97ca696b3dab8bb2658eda10c22cb71b13d921be94d360439b63"
 dependencies = [
  "serde",
 ]

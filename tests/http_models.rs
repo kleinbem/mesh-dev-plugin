@@ -770,3 +770,47 @@ async fn counted_model_override_fails_then_auto_recovers() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn unload_and_bearer_api_key_work_end_to_end() -> Result<()> {
+    let args = DevArgs {
+        simulate_ram_mb: 1,
+        ..DevArgs::default()
+    };
+    let state = mesh_dev::mesh_adapter::build_app_state(&args);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    let serve_state = state.clone();
+    let handle = tokio::spawn(async move {
+        let _ = mesh_dev::server::serve_with_state_and_api_key(
+            listener,
+            serve_state,
+            Some("secret-key-42".into()),
+        )
+        .await;
+    });
+
+    // /health stays unauthenticated
+    let mut s = send_raw(port, "GET", "/health", &[], None).await?;
+    let (status, _, _) = read_http(&mut s, Duration::from_secs(5)).await?;
+    assert_eq!(status, 200);
+
+    // /v1/models requires Bearer token
+    let mut s = send_raw(port, "GET", "/v1/models", &[], None).await?;
+    let (status, _, _) = read_http(&mut s, Duration::from_secs(5)).await?;
+    assert_eq!(status, 401);
+
+    let auth = [("Authorization", "Bearer secret-key-42")];
+    let mut s = send_raw(port, "GET", "/v1/models", &auth, None).await?;
+    let (status, _, _) = read_http(&mut s, Duration::from_secs(5)).await?;
+    assert_eq!(status, 200);
+
+    let mut s = send_raw(port, "POST", "/v1/unload", &auth, Some("{}")).await?;
+    let (status, _, body) = read_http(&mut s, Duration::from_secs(5)).await?;
+    assert_eq!(status, 200);
+    assert!(body.contains("\"unload_count\":1"), "{body}");
+
+    state.request_shutdown();
+    let _ = handle.await;
+    Ok(())
+}

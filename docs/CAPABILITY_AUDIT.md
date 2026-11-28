@@ -46,6 +46,7 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
 | 19 | `local_inference_observation.v1` (`allow_inference_observation = true`) | Yes (`subscribe_inference_observation`) | **No** | **PARTIAL / GAP (Bug #3)** — subscribes cleanly, 0 events for plugin endpoints | `suites/01` Steps 16–17 |
 | 20 | Host supervision, health checks, startup grace & crash restart | Yes (`with_health`, `STARTUP_DISABLED_ERROR_CODE`) | Partial (no `on_initialize`) | **PASS** (`--startup-delay-secs`, `inject_crash` restart recovery) | `suites/02` Steps 39–40, `suites/04` |
 | 21 | `web_ui` static bundle & slots (`chat_message`, `logs_request`) | Yes (`web_ui(...)`) | Yes (`web_ui: [...]`) | Not exercised (headless test plugin) | — |
+| 22 | `model_assets.v1` host-managed `[[models]]` (`PrepareModelAssetsRequest`) | Yes (`models::ASSET_CAPABILITY`) | No | **PASS** (`local_dir` + `options.alias`) | `suites/10-model-assets.toml` |
 
 ---
 
@@ -113,8 +114,8 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
   On the host side, `parse_initialize_response` only calls `mark_disabled()` on
   `STARTUP_DISABLED_ERROR_CODE` (`-32010`), treating `-32600` as a crash that triggers supervisor
   restarts even though host capabilities cannot change without upgrading/restarting the host.
-- **Upstream**: `upstream: Mesh-LLM/mesh-llm#3189`
-- **Reproducer**: `cargo test --test declarative_dsl -- missing_local_channels_capability_returns_invalid_request_before_protocol_check`
+- **Upstream**: `upstream: Mesh-LLM/mesh-llm#3189` (**Fixed** in `74c8765c`)
+- **Reproducer**: `cargo test --test declarative_dsl -- missing_local_channels_capability_returns_startup_disabled`
 
 ### Bug #5 — External/plugin HTTP upstream requests are not cancelled on pre-header client disconnect
 

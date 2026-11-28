@@ -71,6 +71,8 @@ pub(super) fn register_operations(
                         "max_concurrency": state.max_concurrency,
                         "in_flight": stats.http.in_flight,
                         "models": state.enabled_models,
+                        "prepared_models": state.prepared_models(),
+                        "unload_count": state.unload_count(),
                         "received_settings": state.faults.received_settings(),
                         "faults": state.faults.snapshot(),
                         "negotiated_capabilities": negotiated,
