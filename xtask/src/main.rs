@@ -65,6 +65,11 @@ fn cmd_check_versions(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn count_lines(bytes: &[u8]) -> usize {
+    bytes.iter().filter(|&&b| b == b'\n').count()
+        + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n"))
+}
+
 fn cmd_check_loc(root: &Path) -> Result<(), String> {
     let out = Command::new("git")
         .current_dir(root)
@@ -81,7 +86,7 @@ fn cmd_check_loc(root: &Path) -> Result<(), String> {
         let Ok(bytes) = fs::read(&path) else {
             continue;
         };
-        let lines = bytes.iter().filter(|&&b| b == b'\n').count();
+        let lines = count_lines(&bytes);
         if lines > 2000 {
             bad.push((lines, rel.to_string()));
         }
@@ -100,9 +105,12 @@ fn cmd_check_loc(root: &Path) -> Result<(), String> {
 fn is_valid_semver(ver: &str) -> bool {
     let parts: Vec<&str> = ver.split('.').collect();
     parts.len() == 3
-        && parts
-            .iter()
-            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+        && parts.iter().all(|p| {
+            !p.is_empty()
+                && p.bytes().all(|b| b.is_ascii_digit())
+                && (*p == "0" || !p.starts_with('0'))
+                && p.parse::<u64>().is_ok()
+        })
 }
 
 fn replace_line_prefix(text: &str, prefix: &str, suffix: &str, new_val: &str) -> Option<String> {
@@ -159,6 +167,8 @@ fn cmd_preflight(root: &Path) -> Result<(), String> {
         .is_ok()
     {
         run_in(root, "nix-check-workarounds", &["."])?;
+    } else {
+        eprintln!("note: nix-check-workarounds not on PATH; skipping workaround-link check");
     }
     Ok(())
 }
@@ -230,15 +240,35 @@ fn host_target() -> Result<String, String> {
 }
 
 fn cmd_archive(root: &Path, target_arg: Option<&str>) -> Result<(), String> {
+    let host = host_target()?;
     let target = match target_arg {
-        Some(t) if !t.is_empty() => t.to_string(),
-        _ => host_target()?,
+        Some(t) if !t.is_empty() => {
+            if t != host {
+                return Err(format!(
+                    "cross-target archive '{t}' is not supported on host '{host}'"
+                ));
+            }
+            t.to_string()
+        }
+        _ => host,
     };
     let version = read_manifest_version(root, "plugin.toml")?;
+    let target_dir = env::var("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| root.join("target"));
+    let target_dir_str = target_dir.to_string_lossy().into_owned();
     run_in(
         root,
         "cargo",
-        &["build", "--locked", "--release", "--bin", "mesh-dev"],
+        &[
+            "build",
+            "--locked",
+            "--release",
+            "--bin",
+            "mesh-dev",
+            "--target-dir",
+            &target_dir_str,
+        ],
     )?;
 
     let dist = root.join("target/dist");
@@ -254,7 +284,7 @@ fn cmd_archive(root: &Path, target_arg: Option<&str>) -> Result<(), String> {
     } else {
         "mesh-dev"
     };
-    let bin_src = root.join("target/release").join(bin_name);
+    let bin_src = target_dir.join("release").join(bin_name);
     let bin_dst = pkg_root.join(bin_name);
     fs::copy(&bin_src, &bin_dst).map_err(|e| format!("copy binary: {e}"))?;
 
@@ -375,6 +405,15 @@ mod tests {
         assert!(is_valid_semver("1.10.2"));
         assert!(!is_valid_semver("0.2"));
         assert!(!is_valid_semver("v0.2.0"));
+        assert!(!is_valid_semver("01.2.3"));
+        assert!(!is_valid_semver("1.02.3"));
+    }
+
+    #[test]
+    fn counts_unterminated_final_line() {
+        assert_eq!(count_lines(b""), 0);
+        assert_eq!(count_lines(b"a\nb\n"), 2);
+        assert_eq!(count_lines(b"a\nb"), 2);
     }
 
     #[test]

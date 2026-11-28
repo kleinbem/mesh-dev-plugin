@@ -134,11 +134,11 @@ log_mark = "overlap-3228"
 # under concurrent bidirectional traffic with observation/exchange envelopes active).
 [[step]]
 name = "overlapping background plugin stream #1 (#3228)"
-openai = { method = "POST", path = "/v1/chat/completions", body = { model = "dev/slow-sse-1tps", stream = true, max_tokens = 6, messages = [{ role = "user", content = "overlap-1" }] }, background = "overlap_1" }
+openai = { method = "POST", path = "/v1/chat/completions", body = { model = "dev/slow-sse-1tps", stream = true, max_tokens = 60, messages = [{ role = "user", content = "overlap-1" }] }, background = "overlap_1" }
 
 [[step]]
 name = "overlapping background plugin stream #2 (#3228)"
-openai = { method = "POST", path = "/v1/chat/completions", body = { model = "dev/slow-sse-1tps", stream = true, max_tokens = 6, messages = [{ role = "user", content = "overlap-2" }] }, background = "overlap_2" }
+openai = { method = "POST", path = "/v1/chat/completions", body = { model = "dev/slow-sse-1tps", stream = true, max_tokens = 60, messages = [{ role = "user", content = "overlap-2" }] }, background = "overlap_2" }
 
 [[step]]
 name = "overlapping background plugin echo #3 (#3228)"
