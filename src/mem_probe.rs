@@ -468,4 +468,47 @@ Threads:\t4
             assert!(snap.self_rss_kb.unwrap_or(0) > 0);
         }
     }
+
+    #[test]
+    fn memory_tier_swaps_and_recommended_tokens_work() {
+        assert_eq!(MemoryTier::from_total_kb(0), MemoryTier::Edge);
+        assert_eq!(MemoryTier::from_total_kb(8 * 1024 * 1024), MemoryTier::Edge);
+        assert_eq!(
+            MemoryTier::from_total_kb(24 * 1024 * 1024),
+            MemoryTier::Standard
+        );
+        assert_eq!(
+            MemoryTier::from_total_kb(64 * 1024 * 1024),
+            MemoryTier::High
+        );
+
+        let swaps = "\
+Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority
+/dev/zram0                              partition\t4194300\t\t0\t\t100
+/swapfile                               file\t\t2097148\t\t0\t\t-2
+";
+        assert_eq!(parse_proc_swaps(swaps), (4_194_300, 2_097_148));
+
+        let mut snap = probe_memory(GpuProbeMode::Auto);
+        snap.gpu = None;
+        assert_eq!(recommended_native_long_tokens(&snap), 96);
+
+        snap.topology = MemoryTopology::Discrete;
+        snap.gpu = Some(GpuMemoryInfo {
+            source: "nvidia-smi".to_string(),
+            free_mb: 16_000,
+            total_mb: 24_000,
+            devices: vec![GpuDeviceMemory {
+                index: 0,
+                free_mb: 16_000,
+                total_mb: 24_000,
+            }],
+        });
+        assert_eq!(recommended_native_long_tokens(&snap), 900);
+
+        snap.topology = MemoryTopology::Unified;
+        assert_eq!(recommended_native_long_tokens(&snap), 96);
+
+        let _ = probe_nvidia_used_mib();
+    }
 }

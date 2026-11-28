@@ -337,6 +337,297 @@ fn cmd_archive(root: &Path, target_arg: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
+fn cmd_e2e_suites(root: &Path, extra_args: &[String]) -> Result<(), String> {
+    let mesh_llm = extra_args
+        .first()
+        .cloned()
+        .or_else(|| env::var("MESH_LLM_BIN").ok())
+        .unwrap_or_else(|| "mesh-llm".to_string());
+    let mut suites = vec![
+        "suites/01-core-inference-and-inspector.toml",
+        "suites/02-plugin-contract-full.toml",
+        "suites/03-request-transform.toml",
+        "suites/04-startup-grace-and-backpressure.toml",
+        "suites/05-security-boundaries.toml",
+        "suites/06-exclusive-gpu-handoff.toml",
+        "suites/07-exclusive-gpu-opt-out.toml",
+        "suites/08-exclusive-gpu-edges.toml",
+        "suites/09-exclusive-gpu-no-native.toml",
+        "suites/10-model-assets.toml",
+        "suites/12-alternation-and-faults.toml",
+        "suites/13-multinode-private-mesh.toml",
+    ];
+    let mut cmd = Command::new("cargo");
+    cmd.current_dir(root)
+        .args(["run", "--locked", "--", "test-suite"])
+        .args(suites.drain(..))
+        .args(["--mesh-llm", &mesh_llm]);
+    if extra_args.len() > 1 {
+        cmd.args(&extra_args[1..]);
+    }
+    run(&mut cmd)
+}
+
+fn cmd_gpu_suite_hf(root: &Path, extra_args: &[String]) -> Result<(), String> {
+    let mesh_llm = extra_args
+        .first()
+        .cloned()
+        .or_else(|| env::var("MESH_LLM_BIN").ok())
+        .unwrap_or_else(|| "mesh-llm".to_string());
+    let long_tokens = env::var("MESH_DEV_NATIVE_LONG_TOKENS").unwrap_or_else(|_| "900".to_string());
+    let release_bin = root.join(format!(
+        "target/release/mesh-dev{}",
+        env::consts::EXE_SUFFIX
+    ));
+    if !release_bin.exists() {
+        run_in(
+            root,
+            "cargo",
+            &["build", "--locked", "--release", "--bin", "mesh-dev"],
+        )?;
+    }
+    if let Ok(out) = Command::new("nvidia-smi")
+        .args([
+            "--query-gpu=name,memory.total,memory.free",
+            "--format=csv,noheader",
+        ])
+        .output()
+        && out.status.success()
+    {
+        println!(
+            "=== GPU inventory ===\n{}",
+            String::from_utf8_lossy(&out.stdout).trim_end()
+        );
+    } else {
+        println!("=== No NVIDIA GPU detected; GPU-only steps/suites will SKIP ===");
+    }
+    let mut cmd = Command::new(&release_bin);
+    cmd.current_dir(root)
+        .env("MESH_DEV_NATIVE_LONG_TOKENS", long_tokens)
+        .arg("test-suite")
+        .args([
+            "suites/06-exclusive-gpu-handoff.toml",
+            "suites/07-exclusive-gpu-opt-out.toml",
+            "suites/08-exclusive-gpu-edges.toml",
+            "suites/09-exclusive-gpu-no-native.toml",
+            "suites/11-layerstream-handoff.toml",
+            "suites/12-alternation-and-faults.toml",
+        ])
+        .args(["--mesh-llm", &mesh_llm]);
+    if extra_args.len() > 1 {
+        cmd.args(&extra_args[1..]);
+    }
+    run(&mut cmd)
+}
+
+fn append_step_summary(markdown: &str) {
+    if let Ok(path) = env::var("GITHUB_STEP_SUMMARY")
+        && let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path)
+    {
+        use std::io::Write;
+        let _ = writeln!(f, "{markdown}");
+    }
+}
+
+fn cmd_check_binary_budget(root: &Path) -> Result<(), String> {
+    run_in(
+        root,
+        "cargo",
+        &["build", "--locked", "--release", "--bin", "mesh-dev"],
+    )?;
+    let bin = root.join(format!(
+        "target/release/mesh-dev{}",
+        env::consts::EXE_SUFFIX
+    ));
+    let bytes = fs::metadata(&bin)
+        .map_err(|e| format!("stat {}: {e}", bin.display()))?
+        .len();
+    let kb = bytes / 1024;
+
+    let mut samples = Vec::with_capacity(5);
+    for _ in 0..5 {
+        let t0 = std::time::Instant::now();
+        let status = Command::new(&bin)
+            .arg("--version")
+            .stdout(Stdio::null())
+            .status()
+            .map_err(|e| format!("run --version: {e}"))?;
+        if !status.success() {
+            return Err(format!("mesh-dev --version exited with {status}"));
+        }
+        samples.push(t0.elapsed().as_secs_f64() * 1000.0);
+    }
+    samples.sort_by(|a, b| a.total_cmp(b));
+    let start_ms = samples[samples.len() / 2];
+
+    let probe_out = Command::new(&bin)
+        .args(["mem-probe", "--gpu-probe", "off"])
+        .output()
+        .map_err(|e| format!("run mem-probe: {e}"))?;
+    if !probe_out.status.success() {
+        return Err("mesh-dev mem-probe failed".to_string());
+    }
+    let probe_text = String::from_utf8_lossy(&probe_out.stdout);
+    let rss_kb = extract_json_u64(&probe_text, "self_rss_kb").unwrap_or(0);
+
+    append_step_summary(&format!(
+        "### Release Binary Size, Cold-Start & Idle RSS Budget\n\
+         | Metric | Measured | Budget |\n\
+         |---|---|---|\n\
+         | `mesh-dev` (stripped) | **{kb} KB** | <= 7,000 KB |\n\
+         | `--version` cold-start (median of 5) | **{start_ms:.1} ms** | <= 150 ms |\n\
+         | Idle `self_rss_kb` (`mem-probe --gpu-probe off`) | **{rss_kb} KB** | <= 6,144 KB |"
+    ));
+    println!("mesh-dev release size: {kb} KB, cold-start: {start_ms:.1} ms, idle RSS: {rss_kb} KB");
+
+    if kb > 7000 {
+        return Err(format!("release binary {kb} KB exceeds 7,000 KB budget"));
+    }
+    if start_ms > 150.0 {
+        return Err(format!(
+            "cold-start median {start_ms:.1} ms exceeds 150 ms budget"
+        ));
+    }
+    if rss_kb > 6144 {
+        return Err(format!("idle RSS {rss_kb} KB exceeds 6,144 KB budget"));
+    }
+    Ok(())
+}
+
+fn extract_json_u64(text: &str, key: &str) -> Option<u64> {
+    let needle = format!("\"{key}\":");
+    let pos = text.find(&needle)?;
+    let rest = text[pos + needle.len()..].trim_start();
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse::<u64>().ok()
+}
+
+fn evaluate_coverage_report(report: &str) -> Result<Vec<String>, String> {
+    let gates: &[(&str, f64)] = &[
+        ("src/env_probe.rs", 100.0),
+        ("src/cli.rs", 85.0),
+        ("src/faults.rs", 84.0),
+        ("src/server/openai.rs", 80.0),
+        ("src/models/", 75.0),
+        ("src/server/mod.rs", 71.0),
+        ("src/server/", 69.0),
+        ("src/mesh_adapter", 65.0),
+        ("src/inspector.rs", 66.0),
+        ("src/mem_probe.rs", 65.0),
+    ];
+    let mut totals = vec![(0u64, 0u64); gates.len()];
+    let mut core_total = (0u64, 0u64);
+
+    for raw in report.lines() {
+        let cols: Vec<&str> = raw.split_whitespace().collect();
+        if cols.len() < 10 {
+            continue;
+        }
+        let path = cols[0];
+        let (Ok(lines_tot), Ok(lines_miss)) = (
+            cols[cols.len() - 6].parse::<u64>(),
+            cols[cols.len() - 5].parse::<u64>(),
+        ) else {
+            continue;
+        };
+        let covered = lines_tot.saturating_sub(lines_miss);
+        let mut in_core = false;
+        for (i, (prefix, _)) in gates.iter().enumerate() {
+            if path.starts_with(prefix) {
+                totals[i].0 += covered;
+                totals[i].1 += lines_tot;
+                in_core = true;
+            }
+        }
+        if in_core {
+            core_total.0 += covered;
+            core_total.1 += lines_tot;
+        }
+    }
+
+    let mut summary = Vec::new();
+    let mut failures = Vec::new();
+    for (i, (prefix, gate)) in gates.iter().enumerate() {
+        let (cov, tot) = totals[i];
+        if tot == 0 {
+            failures.push(format!("{prefix}: no matching files"));
+            continue;
+        }
+        let pct = 100.0 * cov as f64 / tot as f64;
+        summary.push(format!("{prefix}: {pct:.2}% (gate >= {gate:.1}%)"));
+        if pct < *gate {
+            failures.push(format!("{prefix}: {pct:.2}% < {gate:.1}%"));
+        }
+    }
+    let core_pct = if core_total.1 > 0 {
+        100.0 * core_total.0 as f64 / core_total.1 as f64
+    } else {
+        0.0
+    };
+    summary.push(format!(
+        "core_runtime_bundle: {core_pct:.2}% (gate >= 71.0%)"
+    ));
+    if core_pct < 71.0 {
+        failures.push(format!("core_runtime_bundle: {core_pct:.2}% < 71.0%"));
+    }
+    if !failures.is_empty() {
+        return Err(format!(
+            "per-module coverage gate failed: {}",
+            failures.join(", ")
+        ));
+    }
+    Ok(summary)
+}
+
+fn cmd_check_coverage(root: &Path, path_arg: Option<&str>) -> Result<(), String> {
+    let path = path_arg
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join("cov.txt"));
+    let text = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    for line in evaluate_coverage_report(&text)? {
+        println!("{line}");
+    }
+    Ok(())
+}
+
+fn summarize_mutants_outcomes(json_text: &str) -> Vec<(String, usize)> {
+    let mut counts = std::collections::BTreeMap::<String, usize>::new();
+    let mut pos = 0usize;
+    let needle = "\"summary\":\"";
+    let compact: String = json_text.chars().filter(|c| !c.is_whitespace()).collect();
+    while let Some(found) = compact[pos..].find(needle) {
+        let start = pos + found + needle.len();
+        if let Some(end) = compact[start..].find('"') {
+            let key = compact[start..start + end].to_string();
+            *counts.entry(key).or_insert(0) += 1;
+            pos = start + end + 1;
+        } else {
+            break;
+        }
+    }
+    counts.into_iter().collect()
+}
+
+fn cmd_mutants_summary(root: &Path, path_arg: Option<&str>) -> Result<(), String> {
+    let path = path_arg
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join("mutants.out/outcomes.json"));
+    if !path.exists() {
+        return Ok(());
+    }
+    let text = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let mut lines = Vec::new();
+    for (k, v) in summarize_mutants_outcomes(&text) {
+        let line = format!("- **{k}**: {v}");
+        println!("{line}");
+        lines.push(line);
+    }
+    if !lines.is_empty() {
+        append_step_summary(&lines.join("\n"));
+    }
+    Ok(())
+}
+
 fn print_usage() {
     println!(
         "Usage: cargo xtask <command> [args]\n\
@@ -349,6 +640,11 @@ fn print_usage() {
            test-rust           Run workspace clippy -D warnings + tests at idle priority\n\
            coverage            Measure LLVM line coverage with HTML report\n\
            coverage-live       Measure diff coverage of a mesh-llm ref (unit + live suites)\n\
+           check-coverage      Verify per-module llvm-cov ratchets from summary output\n\
+           check-binary-budget Build release binary and enforce size, cold-start, and RSS budgets\n\
+           mutants-summary     Summarize cargo-mutants outcomes.json\n\
+           e2e-suites          Run all declarative TOML E2E suites against mesh-llm\n\
+           gpu-suite-hf        Run GPU handoff + layerstream extra_plugins suites\n\
            archive [target]    Build release binary and package mesh-dev archive\n\
            bump <version>      Bump semver across Cargo.toml, plugin.toml, and Cargo.lock"
     );
@@ -382,6 +678,11 @@ fn main() -> ExitCode {
             ],
         ),
         Some("coverage-live") => coverage_live::cmd_coverage_live(&root, &args[1..]),
+        Some("check-coverage") => cmd_check_coverage(&root, args.get(1).map(String::as_str)),
+        Some("check-binary-budget") => cmd_check_binary_budget(&root),
+        Some("mutants-summary") => cmd_mutants_summary(&root, args.get(1).map(String::as_str)),
+        Some("e2e-suites") => cmd_e2e_suites(&root, &args[1..]),
+        Some("gpu-suite-hf") => cmd_gpu_suite_hf(&root, &args[1..]),
         Some("archive") => cmd_archive(&root, args.get(1).map(String::as_str)),
         Some("bump") => match args.get(1) {
             Some(ver) => cmd_bump(&root, ver),
@@ -436,5 +737,36 @@ mod tests {
         let root = repo_root();
         assert!(cmd_check_versions(&root).is_ok());
         assert!(cmd_check_loc(&root).is_ok());
+    }
+
+    #[test]
+    fn evaluates_coverage_gates_and_mutants_summary() {
+        let sample_cov = "\
+src/env_probe.rs       61 0 100.00% 5 0 100.00% 66 0 100.00% 0 0 -
+src/cli.rs             35 4  88.57% 6 2  66.67% 38 5  86.84% 0 0 -
+src/faults.rs         235 33 85.96% 42 7 83.33% 231 33 85.71% 0 0 -
+src/server/openai.rs  241 43 82.16% 18 4 77.78% 219 42 80.82% 0 0 -
+src/models/mod.rs     168 40 76.19% 18 8 55.56% 191 43 77.49% 0 0 -
+src/server/mod.rs     195 59 69.74% 36 11 69.44% 208 58 72.12% 0 0 -
+src/mesh_adapter/m.rs 637 144 77.39% 48 19 60.42% 655 106 83.82% 0 0 -
+src/inspector.rs      687 195 71.62% 45 13 71.11% 771 257 66.67% 0 0 -
+src/mem_probe.rs      299 100 66.55% 33 8 75.76% 288 80 72.22% 0 0 -
+";
+        let summary = evaluate_coverage_report(sample_cov).expect("gates should pass");
+        assert!(
+            summary
+                .iter()
+                .any(|s| s.starts_with("core_runtime_bundle:"))
+        );
+
+        let mutants_json = r#"{"outcomes":[{"summary":"CaughtMutant"},{"summary":"CaughtMutant"},{"summary":"MissedMutant"}]}"#;
+        let counts = summarize_mutants_outcomes(mutants_json);
+        assert_eq!(
+            counts,
+            vec![
+                ("CaughtMutant".to_string(), 2),
+                ("MissedMutant".to_string(), 1)
+            ]
+        );
     }
 }
