@@ -423,7 +423,12 @@ impl Inspector {
             h.ttft_sum_ms += ttft;
             h.ttft_count += 1;
         }
-        *h.per_model.entry(record.model.clone()).or_insert(0) += 1;
+        const MAX_TRACKED_MODELS: usize = 256;
+        if h.per_model.contains_key(&record.model) || h.per_model.len() < MAX_TRACKED_MODELS {
+            *h.per_model.entry(record.model.clone()).or_insert(0) += 1;
+        } else {
+            *h.per_model.entry("<other>".to_string()).or_insert(0) += 1;
+        }
         match record.outcome {
             HttpOutcome::Completed => h.completed += 1,
             HttpOutcome::ClientDisconnected => h.client_disconnected += 1,

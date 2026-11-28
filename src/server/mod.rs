@@ -1,7 +1,9 @@
 //! Embedded OpenAI-compatible HTTP server (`127.0.0.1:0` in plugin mode or configurable in `serve` mode).
 
+pub mod non_streaming;
 pub mod openai;
 pub mod routes;
+pub mod streaming;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
