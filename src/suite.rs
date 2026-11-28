@@ -67,6 +67,10 @@ pub struct MeshSuiteConfig {
     /// Skip the suite instead of failing it when one of these runner variables is unset.
     #[serde(default)]
     pub requires_env: Vec<String>,
+    /// Runner variables usable as `${VAR}` in steps, with the value used when the variable is unset
+    /// (lets a runner tune a step to its hardware, such as a GPU much faster than CPU runners).
+    #[serde(default)]
+    pub env_defaults: BTreeMap<String, String>,
     /// How long to wait for the console to come up (native runtimes start slower).
     #[serde(default)]
     pub ready_timeout_ms: Option<u64>,
@@ -400,6 +404,10 @@ async fn run_single_suite(spec: &SuiteSpec, opts: &SuiteRunOptions) -> Result<Su
             if let Ok(value) = std::env::var(var) {
                 ctx.vars.insert(var.clone(), value);
             }
+        }
+        for (var, default) in &spec.mesh.env_defaults {
+            let value = std::env::var(var).unwrap_or_else(|_| default.clone());
+            ctx.vars.insert(var.clone(), value);
         }
         for (idx, step) in spec.steps.iter().enumerate() {
             let step_num = idx + 1;
@@ -1463,7 +1471,15 @@ fn substitute_str(input: &str, vars: &BTreeMap<String, String>) -> String {
 
 fn substitute_json(val: Value, vars: &BTreeMap<String, String>) -> Value {
     match val {
-        Value::String(s) => Value::String(substitute_str(&s, vars)),
+        // A string that is only `${VAR}` takes the variable's type, so `max_tokens = "${N}"` stays a number.
+        Value::String(s) => {
+            let out = substitute_str(&s, vars);
+            let whole_var = s.starts_with("${") && s.ends_with('}') && s.matches("${").count() == 1;
+            match out.parse::<i64>() {
+                Ok(n) if whole_var && out != s => Value::from(n),
+                _ => Value::String(out),
+            }
+        }
         Value::Array(items) => Value::Array(
             items
                 .into_iter()
@@ -1523,6 +1539,15 @@ fn truncate(s: &str, max: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_whole_variable_keeps_its_number_type() {
+        let vars = BTreeMap::from([("N".to_string(), "1800".to_string())]);
+        let body = serde_json::json!({"max_tokens": "${N}", "content": "count to ${N}"});
+        let out = super::substitute_json(body, &vars);
+        assert_eq!(out["max_tokens"], serde_json::json!(1800));
+        assert_eq!(out["content"], serde_json::json!("count to 1800"));
+    }
+
     use super::*;
 
     #[test]
