@@ -39,19 +39,8 @@ jobs:
           rc=$?
           {
             echo "### Mutation Testing: \`${{ matrix.file }}\`"
-            if [ -f mutants.out/outcomes.json ]; then
-              python3 - <<'PY'
-          import json
-          data = json.load(open("mutants.out/outcomes.json"))
-          counts = {}
-          for o in data.get("outcomes", []):
-              s = o.get("summary", "Unknown")
-              counts[s] = counts.get(s, 0) + 1
-          for k, v in sorted(counts.items()):
-              print(f"- **{k}**: {v}")
-          PY
-            fi
           } >> "$GITHUB_STEP_SUMMARY"
+          cargo xtask mutants-summary mutants.out/outcomes.json
           # Report findings in summary without failing scheduled runs on surviving non-critical mutants.
           if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then
             exit "$rc"

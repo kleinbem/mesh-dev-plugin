@@ -97,44 +97,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
       - name: Build release binary and check size, cold-start, and idle RSS budgets
-        run: |
-          cargo build --locked --release --bin mesh-dev
-          BIN="target/release/mesh-dev"
-          BYTES=$(stat -c%s "$BIN")
-          KB=$((BYTES / 1024))
-          START_MS=$(python3 - <<'PY'
-          import subprocess, time
-          samples = []
-          for _ in range(5):
-              t0 = time.perf_counter()
-              subprocess.run(["target/release/mesh-dev", "--version"], check=True, stdout=subprocess.DEVNULL)
-              samples.append((time.perf_counter() - t0) * 1000.0)
-          samples.sort()
-          print(f"{samples[len(samples)//2]:.1f}")
-          PY
-          )
-          RSS_KB=$("$BIN" mem-probe --gpu-probe off | python3 -c 'import json, sys; print(json.load(sys.stdin)["self_rss_kb"])')
-          {
-            echo "### Release Binary Size, Cold-Start & Idle RSS Budget"
-            echo "| Metric | Measured | Budget |"
-            echo "|---|---|---|"
-            echo "| \`mesh-dev\` (x86_64-linux-gnu, stripped) | **${KB} KB** | <= 7,000 KB |"
-            echo "| \`--version\` cold-start (median of 5) | **${START_MS} ms** | <= 150 ms |"
-            echo "| Idle \`self_rss_kb\` (\`mem-probe --gpu-probe off\`) | **${RSS_KB} KB** | <= 6,144 KB |"
-          } >> "$GITHUB_STEP_SUMMARY"
-          echo "mesh-dev release size: ${KB} KB, cold-start: ${START_MS} ms, idle RSS: ${RSS_KB} KB"
-          if [ "$KB" -gt 7000 ]; then
-            echo "::error::Release binary ${KB} KB exceeds 7,000 KB budget"
-            exit 1
-          fi
-          if ! python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) <= 150.0 else 1)" "$START_MS"; then
-            echo "::error::Cold-start median ${START_MS} ms exceeds 150 ms budget"
-            exit 1
-          fi
-          if [ "$RSS_KB" -gt 6144 ]; then
-            echo "::error::Idle RSS ${RSS_KB} KB exceeds 6,144 KB budget"
-            exit 1
-          fi
+        run: cargo xtask check-binary-budget
 
   coverage:
     runs-on: ubuntu-latest
@@ -151,7 +114,7 @@ jobs:
         with:
           tool: cargo-llvm-cov
 
-      - name: Workspace & per-module coverage ratchet (total >= 42.0%, core runtime >= 70.0%)
+      - name: Workspace & per-module coverage ratchet (total >= 42.0%, core runtime >= 71.0%)
         run: |
           set -o pipefail
           {
@@ -160,58 +123,4 @@ jobs:
             cargo llvm-cov --locked --workspace --summary-only --show-missing-lines --fail-under-lines 42.0 -- --test-threads 1 | tee /tmp/cov.txt /dev/stderr
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          python3 - <<'PY'
-          import re, sys
-
-          # Prefix-based gates work across both single-file and split modules.
-          gates = {
-              "src/env_probe.rs": 100.0,
-              "src/cli.rs": 85.0,
-              "src/faults.rs": 84.0,
-              "src/server/openai.rs": 80.0,
-              "src/models/": 75.0,
-              "src/server/mod.rs": 71.0,
-              "src/server/": 69.0,
-              "src/mesh_adapter": 65.0,
-              "src/inspector.rs": 66.0,
-              "src/mem_probe.rs": 58.0,
-          }
-          core_prefixes = tuple(gates.keys())
-          totals = {k: [0, 0] for k in gates}
-          core_total = [0, 0]
-
-          pat = re.compile(r"^(\S+)\s+\d+\s+\d+\s+[\d.]+%\s+\d+\s+\d+\s+[\d.]+%\s+(\d+)\s+(\d+)\s+")
-          with open("/tmp/cov.txt", encoding="utf-8") as fh:
-              for line in fh:
-                  m = pat.match(line.strip())
-                  if not m:
-                      continue
-                  path, lines_total, lines_missed = m.group(1), int(m.group(2)), int(m.group(3))
-                  covered = lines_total - lines_missed
-                  for prefix in gates:
-                      if path.startswith(prefix):
-                          totals[prefix][0] += covered
-                          totals[prefix][1] += lines_total
-                  if path.startswith(core_prefixes):
-                      core_total[0] += covered
-                      core_total[1] += lines_total
-
-          failures = []
-          for prefix, gate in gates.items():
-              cov, tot = totals[prefix]
-              if tot == 0:
-                  failures.append(f"{prefix}: no matching files")
-                  continue
-              pct = 100.0 * cov / tot
-              print(f"{prefix}: {pct:.2f}% (gate >= {gate:.1f}%)")
-              if pct < gate:
-                  failures.append(f"{prefix}: {pct:.2f}% < {gate:.1f}%")
-
-          core_pct = 100.0 * core_total[0] / core_total[1] if core_total[1] else 0.0
-          print(f"core_runtime_bundle: {core_pct:.2f}% (gate >= 70.0%)")
-          if core_pct < 70.0:
-              failures.append(f"core_runtime_bundle: {core_pct:.2f}% < 70.0%")
-
-          if failures:
-              sys.exit("Per-module coverage gate failed: " + ", ".join(failures))
-          PY
+          cargo xtask check-coverage /tmp/cov.txt
