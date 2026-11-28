@@ -30,6 +30,11 @@
             cargo
             rustfmt
             clippy
+            rust-analyzer
+            sccache
+            cargo-nextest
+            cargo-audit
+            cargo-deny
             pkg-config
             protobuf
             just

@@ -128,6 +128,48 @@ name = "dev/echo auto-recovers on request #2"
 openai = { method = "POST", path = "/v1/chat/completions", body = { model = "dev/echo", messages = [{ role = "user", content = "recovered" }] } }
 expect_status = 200
 expect_json = { "choices.0.message.content|json.prompt" = "recovered" }
+log_mark = "overlap-3228"
+
+# Regression guard for upstream: Mesh-LLM/mesh-llm#3228 (host plugin transport frame desync
+# under concurrent bidirectional traffic with observation/exchange envelopes active).
+[[step]]
+name = "overlapping background plugin stream #1 (#3228)"
+openai = { method = "POST", path = "/v1/chat/completions", body = { model = "dev/slow-sse-1tps", stream = true, max_tokens = 60, messages = [{ role = "user", content = "overlap-1" }] }, background = "overlap_1" }
+
+[[step]]
+name = "overlapping background plugin stream #2 (#3228)"
+openai = { method = "POST", path = "/v1/chat/completions", body = { model = "dev/slow-sse-1tps", stream = true, max_tokens = 60, messages = [{ role = "user", content = "overlap-2" }] }, background = "overlap_2" }
+
+[[step]]
+name = "overlapping background plugin echo #3 (#3228)"
+openai = { method = "POST", path = "/v1/chat/completions", body = { model = "dev/echo", messages = [{ role = "user", content = "overlap-3" }] }, background = "overlap_3" }
+
+[[step]]
+name = "plugin op status while overlapping requests are active (#3228)"
+op = "status"
+expect_status = 200
+
+[[step]]
+name = "await overlapping background stream #1 (#3228)"
+await_background = "overlap_1"
+expect_status = 200
+expect_contains = ["[DONE]"]
+
+[[step]]
+name = "await overlapping background stream #2 (#3228)"
+await_background = "overlap_2"
+expect_status = 200
+expect_contains = ["[DONE]"]
+
+[[step]]
+name = "await overlapping background echo #3 (#3228)"
+await_background = "overlap_3"
+expect_status = 200
+
+[[step]]
+name = "no plugin frame desync during overlapping traffic (#3228)"
+log_since = "overlap-3228"
+expect_log_not_contains = ["Plugin frame too large"]
 
 [[step]]
 name = "stats confirms HTTP requests, exchange hook, and sha256-v1 wire side streams"
