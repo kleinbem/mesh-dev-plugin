@@ -14,7 +14,8 @@ pub(super) fn check_log(step: &StepSpec, ctx: &RunCtx) -> Result<()> {
     {
         return Ok(());
     }
-    let full = std::fs::read_to_string(&ctx.log_path).unwrap_or_default();
+    let log_path = &ctx.resolve_node(step.node.as_deref())?.log_path;
+    let full = std::fs::read_to_string(log_path).unwrap_or_default();
     let start = match &step.log_since {
         Some(mark) => *ctx
             .log_marks

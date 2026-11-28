@@ -198,7 +198,11 @@ pub(super) fn keep_log(dir: &Path, suite_name: &str, log: &Path) {
     }
 }
 
-pub(super) async fn wait_console_ready(console_port: u16, limit: Duration) -> Result<()> {
+pub(super) async fn wait_console_ready(
+    console_port: u16,
+    require_mesh_dev: bool,
+    limit: Duration,
+) -> Result<()> {
     let deadline = Instant::now() + limit;
     loop {
         if let Ok(resp) = http_request(
@@ -211,15 +215,49 @@ pub(super) async fn wait_console_ready(console_port: u16, limit: Duration) -> Re
         )
         .await
             && resp.status == 200
-            && resp.body.contains("mesh-dev")
+            && (!require_mesh_dev || resp.body.contains("mesh-dev"))
         {
             return Ok(());
         }
         if Instant::now() >= deadline {
-            bail!("mesh-llm console port {console_port} did not report mesh-dev within {limit:?}");
+            bail!("mesh-llm console port {console_port} did not become ready within {limit:?}");
         }
         sleep(Duration::from_millis(250)).await;
     }
+}
+
+pub(super) async fn fetch_invite_token(console_port: u16, limit: Duration) -> Result<String> {
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Ok(resp) = http_request(
+            console_port,
+            "GET",
+            "/api/status",
+            &BTreeMap::new(),
+            None,
+            Duration::from_secs(2),
+        )
+        .await
+            && resp.status == 200
+            && let Ok(v) = serde_json::from_str::<serde_json::Value>(&resp.body)
+            && let Some(tok) = v["token"].as_str()
+            && !tok.is_empty()
+        {
+            return Ok(tok.to_string());
+        }
+        if Instant::now() >= deadline {
+            bail!(
+                "mesh-llm console port {console_port} did not publish invite token within {limit:?}"
+            );
+        }
+        sleep(Duration::from_millis(200)).await;
+    }
+}
+
+pub(super) fn allocate_free_port() -> Result<u16> {
+    let listener =
+        std::net::TcpListener::bind("127.0.0.1:0").context("bind ephemeral port for suite node")?;
+    Ok(listener.local_addr()?.port())
 }
 
 pub(super) async fn wait_for_model(port: u16, model: &str, limit: Duration) -> Result<()> {
