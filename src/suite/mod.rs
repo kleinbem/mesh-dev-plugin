@@ -1,0 +1,191 @@
+//! Declarative TOML E2E test suite runner (`mesh-dev test-suite <suite.toml>...`).
+//!
+//! Launches an isolated `mesh-llm` instance (temporary `HOME`, non-conflicting ports),
+//! executes declarative HTTP / OpenAI / plugin-op / Streamable-HTTP MCP / restart steps,
+//! evaluates assertions, and prints a structured pass/fail (and `--repeat` flake) summary.
+
+mod assert;
+mod process;
+mod runner;
+mod spec;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use anyhow::{Context, Result, bail};
+
+use runner::run_single_suite;
+use spec::{StepFailureError, SuiteOutcome};
+
+pub use spec::{
+    HttpCallSpec, McpCallSpec, MeshSuiteConfig, ReadFileSpec, StepSpec, SuiteRunOptions, SuiteSpec,
+};
+
+fn format_flake_summary(
+    repeat: u32,
+    flakes: &BTreeMap<(String, String), Vec<String>>,
+) -> Option<String> {
+    if repeat <= 1 || flakes.is_empty() {
+        return None;
+    }
+    let mut out = format!("=== Flake Summary ({repeat} runs) ===\n");
+    for ((suite, step), lines) in flakes {
+        out.push_str(&format!(
+            "  {suite} :: {step} — failed {}/{repeat} runs\n",
+            lines.len()
+        ));
+        for line in lines {
+            out.push_str(&format!("    - {line}\n"));
+        }
+    }
+    Some(out)
+}
+
+pub async fn run_suites(paths: &[PathBuf], opts: &SuiteRunOptions) -> Result<()> {
+    let mut total_suites = 0usize;
+    let mut total_steps = 0usize;
+    let mut failures = Vec::new();
+    let mut skipped = 0usize;
+    let mut flakes: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    let repeat = opts.repeat.max(1);
+
+    for path in paths {
+        total_suites += 1;
+        let raw = std::fs::read_to_string(path)
+            .with_context(|| format!("read suite file {}", path.display()))?;
+        let spec: SuiteSpec =
+            toml::from_str(&raw).with_context(|| format!("parse TOML suite {}", path.display()))?;
+        println!("=== Suite: {} ({}) ===", spec.name, path.display());
+        if !spec.description.is_empty() {
+            println!("    {}", spec.description);
+        }
+        for run in 1..=repeat {
+            let label = if repeat > 1 {
+                format!("{} [run {run}/{repeat}]", spec.name)
+            } else {
+                spec.name.clone()
+            };
+            match run_single_suite(&spec, opts).await {
+                Ok(SuiteOutcome::Passed(steps_ran)) => {
+                    total_steps += steps_ran;
+                    println!("PASS suite '{label}' ({steps_ran} steps)\n");
+                }
+                Ok(SuiteOutcome::Skipped(reason)) => {
+                    println!("SKIP suite '{label}' ({reason})\n");
+                    skipped += 1;
+                    break;
+                }
+                Err(err) => {
+                    eprintln!("FAIL suite '{label}': {err:#}\n");
+                    if let Some(step_err) = err.downcast_ref::<StepFailureError>() {
+                        flakes
+                            .entry((spec.name.clone(), step_err.step_name.clone()))
+                            .or_default()
+                            .push(step_err.first_line.clone());
+                    } else {
+                        let msg = format!("{err:#}");
+                        let first = msg.lines().next().unwrap_or(&msg).to_string();
+                        flakes
+                            .entry((spec.name.clone(), "<suite-setup>".to_string()))
+                            .or_default()
+                            .push(first);
+                    }
+                    failures.push(format!("{label}: {err:#}"));
+                }
+            }
+        }
+    }
+
+    if let Some(summary) = format_flake_summary(repeat, &flakes) {
+        eprint!("{summary}");
+    }
+
+    if !failures.is_empty() {
+        bail!(
+            "{} of {} suites failed:\n  - {}",
+            failures.len(),
+            total_suites,
+            failures.join("\n  - ")
+        );
+    }
+    println!(
+        "ALL {} DECLARATIVE SUITES PASSED ({total_steps} total steps, {skipped} skipped)",
+        total_suites - skipped
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use serde_json::json;
+
+    use super::assert::{check_json_assertion, resolve_json_path, substitute_json};
+    use super::*;
+
+    #[test]
+    fn a_whole_variable_keeps_its_number_type() {
+        let vars = BTreeMap::from([("N".to_string(), "1800".to_string())]);
+        let body = json!({"max_tokens": "${N}", "content": "count to ${N}"});
+        let out = substitute_json(body, &vars);
+        assert_eq!(out["max_tokens"], json!(1800));
+        assert_eq!(out["content"], json!("count to 1800"));
+    }
+
+    #[test]
+    fn resolves_nested_json_string_paths_and_operators() {
+        let payload = json!({
+            "choices": [{
+                "message": {
+                    "content": r#"{"plugin_instance_id":"inst-42","count":5}"#
+                }
+            }]
+        });
+        let id = resolve_json_path(
+            &payload,
+            "choices.0.message.content|json.plugin_instance_id",
+        );
+        assert_eq!(id, Some(json!("inst-42")));
+        let count = resolve_json_path(&payload, "choices.0.message.content|json.count");
+        check_json_assertion("count", count.as_ref(), &json!({"gte": 3})).unwrap();
+    }
+
+    #[test]
+    fn formats_repeat_flake_summary() {
+        let mut flakes = BTreeMap::new();
+        flakes.insert(
+            ("06-handoff".to_string(), "native reloads".to_string()),
+            vec![
+                "expected HTTP 200, got 503".to_string(),
+                "timed out waiting for response".to_string(),
+            ],
+        );
+        assert!(format_flake_summary(1, &flakes).is_none());
+        let summary = format_flake_summary(5, &flakes).expect("flake summary");
+        assert!(summary.contains("06-handoff :: native reloads — failed 2/5 runs"));
+        assert!(summary.contains("expected HTTP 200, got 503"));
+        assert!(summary.contains("timed out waiting for response"));
+    }
+
+    #[test]
+    fn parses_all_repo_suites() {
+        let suites_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("suites");
+        let mut count = 0usize;
+        for entry in std::fs::read_dir(&suites_dir).expect("read suites dir") {
+            let path = entry.expect("dir entry").path();
+            if path.extension().and_then(|e| e.to_str()) == Some("toml") {
+                let raw = std::fs::read_to_string(&path).expect("read suite");
+                let parsed: SuiteSpec =
+                    toml::from_str(&raw).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                assert!(
+                    !parsed.steps.is_empty(),
+                    "suite {} has no steps",
+                    path.display()
+                );
+                count += 1;
+            }
+        }
+        assert!(count >= 5, "expected at least 5 suites, found {count}");
+    }
+}
