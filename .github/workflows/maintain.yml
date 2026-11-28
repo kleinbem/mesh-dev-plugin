@@ -1,0 +1,68 @@
+name: Maintenance
+
+on:
+  schedule:
+    # Weekly on Sunday at 03:00 UTC
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update-flake-lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3.24.3
+
+      - name: Update nixpkgs in flake.lock and open PR if changed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          nix flake update nixpkgs
+          if git diff --quiet flake.lock; then
+            echo "flake.lock already up to date."
+            exit 0
+          fi
+
+          branch="chore/update-flake-lock"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add flake.lock
+          git commit -m "chore(nix): update nixpkgs in flake.lock"
+          git push --force-with-lease origin "$branch"
+
+          if ! gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number' | grep -q .; then
+            gh pr create \
+              --base main \
+              --head "$branch" \
+              --title "chore(nix): update nixpkgs in flake.lock" \
+              --body "Automated weekly \`nixpkgs\` update in \`flake.lock\`."
+          fi
+
+  check-mesh-llm-plugin:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check upstream Mesh-LLM/mesh-llm changes in mesh-llm-plugin
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pinned=$(sed -n 's/.*mesh-llm-plugin.*rev = "\([0-9a-f]\{40\}\)".*/\1/p' Cargo.toml | head -n1)
+          echo "Pinned mesh-llm-plugin rev: $pinned"
+          changed=$(gh api "repos/Mesh-LLM/mesh-llm/compare/${pinned}...main" --jq '[.files[] | select(.filename | startswith("mesh/crates/mesh-llm-plugin/")) | .filename] | length')
+          {
+            echo "### Upstream \`mesh-llm-plugin\` Drift Check"
+            echo "- Pinned rev: \`${pinned}\`"
+            echo "- Changed files in \`mesh/crates/mesh-llm-plugin/\` on \`Mesh-LLM/mesh-llm:main\`: **${changed}**"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Changed files in mesh-llm-plugin on upstream main: $changed"
