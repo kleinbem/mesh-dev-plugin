@@ -260,6 +260,23 @@ pub(super) async fn handle_non_streaming(
                 serde_json::to_string(&before).unwrap_or_else(|_| "{}".to_string())
             }
         }
+        ResolvedBehavior::PartialGpu { gpu_ms, tail_ms } => {
+            if gpu_ms > 0 && !sleep_interruptible(&state, Some(gpu_ms)).await {
+                drop(permit);
+                return shutdown_503("mesh-dev shutting down during partial-gpu active phase");
+            }
+            if tail_ms > 0 && !sleep_interruptible(&state, Some(tail_ms)).await {
+                drop(permit);
+                return shutdown_503("mesh-dev shutting down during partial-gpu tail phase");
+            }
+            json!({
+                "phase": "partial_gpu_complete",
+                "gpu_ms": gpu_ms,
+                "tail_ms": tail_ms,
+                "gpu_active_during_tail": false,
+            })
+            .to_string()
+        }
         ResolvedBehavior::EnvProbe => {
             serde_json::to_string(&probe_env()).unwrap_or_else(|_| "{}".to_string())
         }

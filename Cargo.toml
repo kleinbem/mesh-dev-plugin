@@ -34,6 +34,10 @@ path = "src/lib.rs"
 name = "mesh-dev"
 path = "src/main.rs"
 
+[features]
+default = []
+nvml = ["dep:nvml-wrapper"]
+
 [dependencies]
 anyhow = "1"
 axum = "0.8"
@@ -42,6 +46,7 @@ clap = { version = "4", features = ["derive", "env"] }
 futures-util = "0.3"
 hex = "0.4"
 mesh-llm-plugin = { git = "https://github.com/Mesh-LLM/mesh-llm.git", rev = "74c8765c95b737e1f00cea67c021fa0720452195" }
+nvml-wrapper = { version = "0.10", optional = true }
 rmcp = { version = "3", features = ["server"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }

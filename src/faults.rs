@@ -141,6 +141,7 @@ pub struct FaultSnapshot {
     pub model_overrides: BTreeMap<String, ModelOverride>,
     pub exchange_policy: ExchangePolicy,
     pub transform_policy: TransformPolicy,
+    pub keep_memory_reason: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -151,6 +152,7 @@ struct InnerFaultState {
     model_overrides: BTreeMap<String, ModelOverride>,
     exchange_policy: ExchangePolicy,
     transform_policy: TransformPolicy,
+    keep_memory_reason: Option<String>,
     received_settings: Option<serde_json::Value>,
 }
 
@@ -195,6 +197,7 @@ impl FaultController {
                 model_overrides: BTreeMap::new(),
                 exchange_policy: ExchangePolicy::default(),
                 transform_policy: TransformPolicy::default(),
+                keep_memory_reason: None,
                 received_settings: None,
             })),
         }
@@ -334,6 +337,27 @@ impl FaultController {
         Some(snapshot)
     }
 
+    pub fn set_keep_memory(&self, enabled: bool, reason: Option<String>) {
+        if let Ok(mut g) = self.inner.write() {
+            g.keep_memory_reason = if enabled {
+                Some(
+                    reason
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| "memory_retained_by_fault".to_string()),
+                )
+            } else {
+                None
+            };
+        }
+    }
+
+    pub fn keep_memory_reason(&self) -> Option<String> {
+        self.inner
+            .read()
+            .ok()
+            .and_then(|g| g.keep_memory_reason.clone())
+    }
+
     pub fn reset_all(&self) {
         if let Ok(mut g) = self.inner.write() {
             g.health = HealthFaultMode::Ok;
@@ -342,6 +366,7 @@ impl FaultController {
             g.model_overrides.clear();
             g.exchange_policy = ExchangePolicy::default();
             g.transform_policy = TransformPolicy::default();
+            g.keep_memory_reason = None;
         }
     }
 
@@ -357,6 +382,7 @@ impl FaultController {
                 model_overrides: g.model_overrides.clone(),
                 exchange_policy: g.exchange_policy.clone(),
                 transform_policy: g.transform_policy.clone(),
+                keep_memory_reason: g.keep_memory_reason.clone(),
             })
             .unwrap_or(FaultSnapshot {
                 health: HealthFaultMode::Ok,
@@ -366,6 +392,7 @@ impl FaultController {
                 model_overrides: BTreeMap::new(),
                 exchange_policy: ExchangePolicy::default(),
                 transform_policy: TransformPolicy::default(),
+                keep_memory_reason: None,
             })
     }
 }

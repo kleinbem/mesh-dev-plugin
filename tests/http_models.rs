@@ -814,3 +814,40 @@ async fn unload_and_bearer_api_key_work_end_to_end() -> Result<()> {
     let _ = handle.await;
     Ok(())
 }
+
+#[tokio::test]
+async fn partial_gpu_and_keep_memory_fault_work() -> Result<()> {
+    let srv = start_server(DevArgs::default()).await?;
+
+    let body = json!({
+        "model": "dev/partial-gpu-10ms",
+        "messages": [{"role": "user", "content": "partial"}],
+        "stream": false
+    })
+    .to_string();
+    let mut s = send_raw(srv.port, "POST", "/v1/chat/completions", &[], Some(&body)).await?;
+    let (status, _, resp_body) = read_http(&mut s, Duration::from_secs(5)).await?;
+    assert_eq!(status, 200);
+    assert!(resp_body.contains("partial_gpu_complete"), "{resp_body}");
+    assert!(
+        resp_body.contains("\\\"gpu_active_during_tail\\\":false"),
+        "{resp_body}"
+    );
+
+    srv.state
+        .faults
+        .set_keep_memory(true, Some("pinned_kv_cache".into()));
+    let mut s = send_raw(srv.port, "POST", "/v1/unload", &[], Some("{}")).await?;
+    let (status, _, unload_body) = read_http(&mut s, Duration::from_secs(2)).await?;
+    assert_eq!(status, 503);
+    assert!(unload_body.contains("pinned_kv_cache"), "{unload_body}");
+    assert!(unload_body.contains("memory_retained"), "{unload_body}");
+
+    srv.state.faults.reset_all();
+    let mut s = send_raw(srv.port, "POST", "/v1/unload", &[], Some("{}")).await?;
+    let (status, _, unload_ok) = read_http(&mut s, Duration::from_secs(2)).await?;
+    assert_eq!(status, 200);
+    assert!(unload_ok.contains("\"unload_count\":1"), "{unload_ok}");
+
+    Ok(())
+}

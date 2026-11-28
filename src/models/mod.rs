@@ -24,6 +24,7 @@ pub const MODEL_MALFORMED_SSE: &str = "dev/malformed-sse";
 pub const MODEL_TOOL_CALL_EDGE: &str = "dev/tool-call-edge";
 pub const MODEL_MEM_PROBE: &str = "dev/mem-probe";
 pub const MODEL_MEM_PROBE_HOLD_5S: &str = "dev/mem-probe-hold-5s";
+pub const MODEL_PARTIAL_GPU: &str = "dev/partial-gpu";
 pub const MODEL_ENV_PROBE: &str = "dev/env-probe";
 
 pub const ALL_MODELS: &[&str] = &[
@@ -39,6 +40,7 @@ pub const ALL_MODELS: &[&str] = &[
     MODEL_TOOL_CALL_EDGE,
     MODEL_MEM_PROBE,
     MODEL_MEM_PROBE_HOLD_5S,
+    MODEL_PARTIAL_GPU,
     MODEL_ENV_PROBE,
 ];
 
@@ -68,10 +70,12 @@ pub enum DynamicModelSpec {
     SlowTtftMs(u64),
     SlowSseIntervalMs(u64),
     MemProbeHoldMs(u64),
+    PartialGpuMs(u64),
 }
 
 /// Parse parameterized model IDs such as `dev/slow-ttft-45s`, `dev/slow-ttft-250ms`,
-/// `dev/slow-sse-2tps`, `dev/mem-probe-hold-5s`, or `dev/mem-probe-hold-200ms`.
+/// `dev/slow-sse-2tps`, `dev/mem-probe-hold-5s`, `dev/mem-probe-hold-200ms`, or
+/// `dev/partial-gpu-250ms`.
 pub fn parse_dynamic_model(model: &str) -> Option<DynamicModelSpec> {
     if let Some(rest) = model.strip_prefix("dev/slow-ttft-") {
         return parse_duration_suffix_ms(rest).map(DynamicModelSpec::SlowTtftMs);
@@ -86,6 +90,9 @@ pub fn parse_dynamic_model(model: &str) -> Option<DynamicModelSpec> {
     }
     if let Some(rest) = model.strip_prefix("dev/mem-probe-hold-") {
         return parse_duration_suffix_ms(rest).map(DynamicModelSpec::MemProbeHoldMs);
+    }
+    if let Some(rest) = model.strip_prefix("dev/partial-gpu-") {
+        return parse_duration_suffix_ms(rest).map(DynamicModelSpec::PartialGpuMs);
     }
     None
 }
@@ -133,6 +140,10 @@ pub enum ResolvedBehavior {
     },
     MemProbe {
         hold_ms: u64,
+    },
+    PartialGpu {
+        gpu_ms: u64,
+        tail_ms: u64,
     },
     EnvProbe,
 }
@@ -257,6 +268,12 @@ pub fn resolve_behavior(
                     hold_ms: header_u64(headers, "x-mesh-dev-hold-ms").unwrap_or(parsed_ms),
                 };
             }
+            DynamicModelSpec::PartialGpuMs(parsed_ms) => {
+                return ResolvedBehavior::PartialGpu {
+                    gpu_ms: header_u64(headers, "x-mesh-dev-gpu-ms").unwrap_or(parsed_ms),
+                    tail_ms: header_u64(headers, "x-mesh-dev-tail-ms").unwrap_or(parsed_ms),
+                };
+            }
         }
     }
 
@@ -288,6 +305,10 @@ pub fn resolve_behavior(
         },
         MODEL_MEM_PROBE => ResolvedBehavior::MemProbe {
             hold_ms: header_u64(headers, "x-mesh-dev-hold-ms").unwrap_or(0),
+        },
+        MODEL_PARTIAL_GPU => ResolvedBehavior::PartialGpu {
+            gpu_ms: header_u64(headers, "x-mesh-dev-gpu-ms").unwrap_or(150),
+            tail_ms: header_u64(headers, "x-mesh-dev-tail-ms").unwrap_or(150),
         },
         MODEL_ENV_PROBE => ResolvedBehavior::EnvProbe,
         _ => ResolvedBehavior::Echo {
