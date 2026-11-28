@@ -11,7 +11,8 @@ ready_timeout_ms = 180000
 # Steps 18-21 keep a native request running while plugin requests queue behind it.
 plugin_args = ["--max-concurrency", "8"]
 # Long native requests must still run when the next steps check them. 96 tokens is enough on CPU
-# and Metal runners; a fast GPU needs more (about 1800 on an L4, within the 2048-token context).
+# and Metal runners; a fast GPU needs more (900 on an L4). Keep it under half the 2048-token
+# context: the runtime keeps the previous answer cached, and two longer ones fail to decode.
 env_defaults = { MESH_DEV_NATIVE_LONG_TOKENS = "96" }
 
 [mesh.node_env]
