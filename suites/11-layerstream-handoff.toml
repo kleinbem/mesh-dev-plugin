@@ -1,0 +1,50 @@
+name = "11-layerstream-handoff"
+description = "Cross-plugin exclusive_gpu handoff and alternation between native mesh-llm and layerstream-plugin via [[mesh.extra_plugins]]."
+
+[mesh]
+serve = true
+exclusive_gpu = true
+requires_env = [
+    "MESH_DEV_NATIVE_GGUF",
+    "MESH_DEV_LAYERSTREAM_BIN",
+    "MESH_DEV_LAYERSTREAM_GGUF",
+]
+ready_timeout_ms = 90000
+
+[mesh.env_defaults]
+MESH_DEV_NATIVE_MODEL = "native-handoff-model"
+MESH_DEV_LAYERSTREAM_MODEL = "layerstream-handoff-model"
+MESH_DEV_GPU_IDLE_BELOW_MIB = "2048"
+
+[[mesh.models]]
+name = "${MESH_DEV_NATIVE_MODEL}"
+file = "${MESH_DEV_NATIVE_GGUF}"
+
+[[mesh.extra_plugins]]
+name = "layerstream"
+command = "${MESH_DEV_LAYERSTREAM_BIN}"
+args = [
+    "--model", "${MESH_DEV_LAYERSTREAM_GGUF}",
+    "--model-name", "${MESH_DEV_LAYERSTREAM_MODEL}",
+]
+exclusive_gpu = true
+
+[[step]]
+name = "wait for layerstream model"
+wait_model = "${MESH_DEV_LAYERSTREAM_MODEL}"
+timeout_ms = 60000
+
+[[step]]
+name = "alternate native and layerstream inference"
+timeout_ms = 120000
+[step.alternate]
+native_model = "${MESH_DEV_NATIVE_MODEL}"
+plugin_model = "${MESH_DEV_LAYERSTREAM_MODEL}"
+rounds = 3
+native_max_tokens = 16
+plugin_max_tokens = 16
+prompt = "Reply with ok."
+
+[[step]]
+name = "check GPU VRAM stays bounded after alternation"
+expect_gpu_memory_below_mib = 65536
