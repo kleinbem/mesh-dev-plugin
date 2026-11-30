@@ -1,0 +1,39 @@
+name: Maintenance
+
+on:
+  schedule:
+    # Weekly on Sunday at 03:00 UTC
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check-mesh-llm-plugin:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check upstream Mesh-LLM/mesh-llm changes in mesh-llm-plugin
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pinned=$(sed -n 's/.*mesh-llm-plugin.*rev = "\([0-9a-f]\{40\}\)".*/\1/p' Cargo.toml | head -n1)
+          echo "Pinned mesh-llm-plugin rev: $pinned"
+          resp=$(gh api "repos/Mesh-LLM/mesh-llm/compare/${pinned}...main")
+          total_files=$(printf '%s' "$resp" | jq '.files | length')
+          changed=$(printf '%s' "$resp" | jq '[.files[] | select(.filename | startswith("mesh/crates/mesh-llm-plugin/")) | .filename] | length')
+          suffix=""
+          if [ "$total_files" -ge 300 ]; then
+            suffix=" (incomplete: compare response capped at 300 files)"
+          fi
+          {
+            echo "### Upstream \`mesh-llm-plugin\` Drift Check"
+            echo "- Pinned rev: \`${pinned}\`"
+            echo "- Changed files in \`mesh/crates/mesh-llm-plugin/\` on \`Mesh-LLM/mesh-llm:main\`: **${changed}${suffix}**"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Changed files in mesh-llm-plugin on upstream main: ${changed}${suffix}"
