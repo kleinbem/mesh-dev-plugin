@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use mesh_llm_plugin::openai_exchange::OpenAiExchangeEvent;
 use mesh_llm_plugin::proto;
@@ -128,6 +128,8 @@ pub struct ExchangeRecord {
     pub phases_seen: Vec<String>,
     pub first_seen_unix_ms: u64,
     pub last_seen_unix_ms: u64,
+    #[serde(skip)]
+    pub first_seen_instant: Option<Instant>,
     pub latency_ms: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub execution_outcome: Option<String>,
@@ -313,6 +315,7 @@ struct ExchangeBucket {
     denied_count: u64,
     side_streams_verified: u64,
     outcomes: BTreeMap<String, u64>,
+    seen_ids: VecDeque<String>,
     recent: VecDeque<ExchangeRecord>,
 }
 
@@ -404,6 +407,10 @@ impl Inspector {
             .rev()
             .find(|r| r.exchange_id == exchange_id)
         {
+            const MAX_SIDE_STREAMS_PER_EXCHANGE: usize = 16;
+            if existing.side_streams.len() >= MAX_SIDE_STREAMS_PER_EXCHANGE {
+                existing.side_streams.remove(0);
+            }
             existing.side_streams.push(receipt);
         }
     }
@@ -479,9 +486,7 @@ impl Inspector {
                         streaming: a.streaming,
                         started_at_unix_ns: a.started_at_unix_ns,
                         first_output_at_unix_ns: None,
-                        compute_finished_at_unix_ns: a
-                            .compute_finished
-                            .then_some(snapshot.taken_at_unix_ns),
+                        compute_finished_at_unix_ns: None,
                         ended_at_unix_ns: None,
                         ttft_ms: None,
                         duration_ms: None,
@@ -592,8 +597,15 @@ impl Inspector {
                     }
                 }
                 Some(Kind::Ended(ended)) => {
-                    let mut rec = obs.active.remove(&event.execution_id).unwrap_or_else(|| {
-                        ObservationExecutionRecord {
+                    let known_start = obs.active.remove(&event.execution_id);
+                    let mut rec = match known_start {
+                        Some(mut rec) => {
+                            rec.duration_ms = Some(
+                                event.at_unix_ns.saturating_sub(rec.started_at_unix_ns) / 1_000_000,
+                            );
+                            rec
+                        }
+                        None => ObservationExecutionRecord {
                             execution_id: event.execution_id,
                             host_generation: host_gen,
                             model: "unknown".to_string(),
@@ -609,11 +621,9 @@ impl Inspector {
                             cached_prompt_tokens: None,
                             completion_tokens: None,
                             outcome: None,
-                        }
-                    });
+                        },
+                    };
                     rec.ended_at_unix_ns = Some(event.at_unix_ns);
-                    rec.duration_ms =
-                        Some(event.at_unix_ns.saturating_sub(rec.started_at_unix_ns) / 1_000_000);
                     rec.outcome = Some(inference_outcome_name(ended.outcome).to_string());
                     obs.finished_total += 1;
                     push_bounded(&mut obs.finished, rec, cap);
@@ -677,7 +687,10 @@ impl Inspector {
                 existing.phases_seen.push(event.phase.clone());
             }
             existing.last_seen_unix_ms = now_ms;
-            existing.latency_ms = now_ms.saturating_sub(existing.first_seen_unix_ms);
+            existing.latency_ms = existing.first_seen_instant.map_or_else(
+                || now_ms.saturating_sub(existing.first_seen_unix_ms),
+                |t| t.elapsed().as_millis() as u64,
+            );
             if event.request_id.is_some() {
                 existing.request_id = event.request_id.clone();
             }
@@ -724,7 +737,11 @@ impl Inspector {
             return;
         }
 
-        ex.distinct_exchanges += 1;
+        if !ex.seen_ids.contains(&event.exchange_id) {
+            ex.distinct_exchanges += 1;
+            let seen_cap = cap.saturating_mul(4).max(256);
+            push_bounded(&mut ex.seen_ids, event.exchange_id.clone(), seen_cap);
+        }
         let record = ExchangeRecord {
             exchange_id: event.exchange_id.clone(),
             request_id: event.request_id.clone(),
@@ -741,6 +758,7 @@ impl Inspector {
             phases_seen: vec![event.phase.clone()],
             first_seen_unix_ms: now_ms,
             last_seen_unix_ms: now_ms,
+            first_seen_instant: Some(Instant::now()),
             latency_ms: 0,
             execution_outcome: event.execution_outcome.clone(),
             admission_denied: event.admission_denied,
