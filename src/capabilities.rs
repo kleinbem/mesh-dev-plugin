@@ -566,7 +566,8 @@ pub async fn handle_open_stream(
                 }
                 let sha256 = hex::encode(hasher.finalize());
                 inspector.record_side_stream_receipt(&exchange_id, kind, sha256.clone(), count);
-                let receipt = json!({"sha256": sha256, "byte_count": count}).to_string() + "\n";
+                let mut receipt = json!({"sha256": sha256, "byte_count": count}).to_string();
+                receipt.push('\n');
                 write.write_all(receipt.as_bytes()).await?;
                 write.shutdown().await?;
                 anyhow::Ok(())

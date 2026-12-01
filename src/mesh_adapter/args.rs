@@ -211,6 +211,10 @@ fn default_channel_name() -> String {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "serialized status snapshot of independent host capabilities"
+)]
 pub(super) struct NegotiatedCaps {
     pub inference_observation: bool,
     pub openai_exchange: bool,

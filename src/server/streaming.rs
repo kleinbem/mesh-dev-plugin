@@ -105,7 +105,10 @@ impl Stream for GuardedByteStream {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "streaming handler forwards full fault and SSE context"
+)]
 pub(super) async fn handle_streaming(
     state: AppState,
     permit: OwnedSemaphorePermit,
@@ -291,7 +294,10 @@ async fn sleep_or_disconnect(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "streaming handler forwards full fault and SSE context"
+)]
 fn emit_delta(
     surface: ApiSurface,
     req_id: &str,
@@ -389,7 +395,10 @@ fn emit_delta(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "streaming handler forwards full fault and SSE context"
+)]
 async fn finish_healthy_stream(
     tx: &mpsc::Sender<io::Result<Bytes>>,
     guard: CancelOnDrop,
@@ -454,7 +463,10 @@ async fn finish_healthy_stream(
     guard.finish(HttpOutcome::Completed);
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "streaming handler forwards full fault and SSE context"
+)]
 async fn run_streaming_producer(
     state: AppState,
     tx: mpsc::Sender<io::Result<Bytes>>,

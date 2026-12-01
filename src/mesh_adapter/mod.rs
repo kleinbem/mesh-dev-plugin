@@ -274,7 +274,10 @@ pub fn build_plugin(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "plugin adapter wiring takes all subsystem handles"
+)]
 pub fn build_plugin_with_managed(
     endpoint_base: String,
     state: AppState,

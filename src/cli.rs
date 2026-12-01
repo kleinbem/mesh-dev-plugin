@@ -106,6 +106,10 @@ pub enum Command {
 }
 
 #[derive(Debug, Clone, clap::Args)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "clap CLI flags map directly to independent boolean switches"
+)]
 pub struct DevArgs {
     /// Comma-separated subset of `dev/*` model IDs to advertise (defaults to all built-in models).
     #[arg(long, env = "MESH_DEV_MODELS", value_delimiter = ',')]

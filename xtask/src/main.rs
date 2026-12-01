@@ -72,25 +72,46 @@ fn count_lines(bytes: &[u8]) -> usize {
         + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n"))
 }
 
-fn cmd_check_loc(root: &Path) -> Result<(), String> {
-    let out = Command::new("git")
+fn tracked_source_files(root: &Path) -> Result<Vec<String>, String> {
+    if let Ok(out) = Command::new("git")
         .current_dir(root)
         .args(["ls-files", "*.rs", "*.sh"])
         .output()
-        .map_err(|e| format!("git ls-files failed: {e}"))?;
-    if !out.status.success() {
-        return Err("git ls-files returned non-zero status".to_string());
+        && out.status.success()
+    {
+        return Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|l| !l.is_empty())
+            .map(ToOwned::to_owned)
+            .collect());
     }
-    let stdout = String::from_utf8_lossy(&out.stdout);
+
+    let out = Command::new("jj")
+        .current_dir(root)
+        .args(["--no-pager", "file", "list"])
+        .output()
+        .map_err(|e| format!("git ls-files failed and jj file list failed: {e}"))?;
+    if !out.status.success() {
+        return Err("both git ls-files and jj file list returned non-zero status".to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|l| l.ends_with(".rs") || l.ends_with(".sh"))
+        .map(ToOwned::to_owned)
+        .collect())
+}
+
+fn cmd_check_loc(root: &Path) -> Result<(), String> {
+    let files = tracked_source_files(root)?;
     let mut bad = Vec::new();
-    for rel in stdout.lines().filter(|l| !l.is_empty()) {
-        let path = root.join(rel);
+    for rel in files {
+        let path = root.join(&rel);
         let Ok(bytes) = fs::read(&path) else {
             continue;
         };
         let lines = count_lines(&bytes);
         if lines > 2000 {
-            bad.push((lines, rel.to_string()));
+            bad.push((lines, rel));
         }
     }
     if !bad.is_empty() {
