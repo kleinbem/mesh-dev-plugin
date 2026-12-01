@@ -26,7 +26,3 @@ archive target="":
 # Run all declarative TOML E2E suites against a real mesh-llm binary
 e2e-suites mesh_llm="mesh-llm":
     cargo xtask e2e-suites "{{mesh_llm}}"
-
-# Run GPU handoff + layerstream extra_plugins suites (for GPU hosts / HF jobs)
-gpu-suite-hf mesh_llm="mesh-llm":
-    cargo xtask gpu-suite-hf "{{mesh_llm}}"

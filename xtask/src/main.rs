@@ -396,58 +396,6 @@ fn cmd_e2e_suites(root: &Path, extra_args: &[String]) -> Result<(), String> {
     run(&mut cmd)
 }
 
-fn cmd_gpu_suite_hf(root: &Path, extra_args: &[String]) -> Result<(), String> {
-    let mesh_llm = extra_args
-        .first()
-        .cloned()
-        .or_else(|| env::var("MESH_LLM_BIN").ok())
-        .unwrap_or_else(|| "mesh-llm".to_string());
-    let long_tokens = env::var("MESH_DEV_NATIVE_LONG_TOKENS").unwrap_or_else(|_| "900".to_string());
-    let release_bin = root.join(format!(
-        "target/release/mesh-dev{}",
-        env::consts::EXE_SUFFIX
-    ));
-    if !release_bin.exists() {
-        run_in(
-            root,
-            "cargo",
-            &["build", "--locked", "--release", "--bin", "mesh-dev"],
-        )?;
-    }
-    if let Ok(out) = Command::new("nvidia-smi")
-        .args([
-            "--query-gpu=name,memory.total,memory.free",
-            "--format=csv,noheader",
-        ])
-        .output()
-        && out.status.success()
-    {
-        println!(
-            "=== GPU inventory ===\n{}",
-            String::from_utf8_lossy(&out.stdout).trim_end()
-        );
-    } else {
-        println!("=== No NVIDIA GPU detected; GPU-only steps/suites will SKIP ===");
-    }
-    let mut cmd = Command::new(&release_bin);
-    cmd.current_dir(root)
-        .env("MESH_DEV_NATIVE_LONG_TOKENS", long_tokens)
-        .arg("test-suite")
-        .args([
-            "suites/06-exclusive-gpu-handoff.toml",
-            "suites/07-exclusive-gpu-opt-out.toml",
-            "suites/08-exclusive-gpu-edges.toml",
-            "suites/09-exclusive-gpu-no-native.toml",
-            "suites/11-layerstream-handoff.toml",
-            "suites/12-alternation-and-faults.toml",
-        ])
-        .args(["--mesh-llm", &mesh_llm]);
-    if extra_args.len() > 1 {
-        cmd.args(&extra_args[1..]);
-    }
-    run(&mut cmd)
-}
-
 fn append_step_summary(markdown: &str) {
     if let Ok(path) = env::var("GITHUB_STEP_SUMMARY")
         && let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path)
@@ -672,7 +620,6 @@ fn print_usage() {
            check-binary-budget Build release binary and enforce size, cold-start, and RSS budgets\n\
            mutants-summary     Summarize cargo-mutants outcomes.json\n\
            e2e-suites          Run all declarative TOML E2E suites against mesh-llm\n\
-           gpu-suite-hf        Run GPU handoff + layerstream extra_plugins suites\n\
            archive [target]    Build release binary and package mesh-dev archive\n\
            bump <version>      Bump semver across Cargo.toml, plugin.toml, and Cargo.lock"
     );
@@ -710,7 +657,6 @@ fn main() -> ExitCode {
         Some("check-binary-budget") => cmd_check_binary_budget(&root),
         Some("mutants-summary") => cmd_mutants_summary(&root, args.get(1).map(String::as_str)),
         Some("e2e-suites") => cmd_e2e_suites(&root, &args[1..]),
-        Some("gpu-suite-hf") => cmd_gpu_suite_hf(&root, &args[1..]),
         Some("archive") => cmd_archive(&root, args.get(1).map(String::as_str)),
         Some("bump") => match args.get(1) {
             Some(ver) => cmd_bump(&root, ver),
