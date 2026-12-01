@@ -63,7 +63,10 @@ impl Drop for NonStreamCancelGuard {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "non-streaming handler forwards full fault and request context"
+)]
 pub(super) async fn handle_non_streaming(
     state: AppState,
     permit: OwnedSemaphorePermit,

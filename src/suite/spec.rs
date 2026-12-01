@@ -18,6 +18,10 @@ pub struct SuiteSpec {
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "TOML suite schema maps independent boolean test options"
+)]
 pub struct MeshSuiteConfig {
     /// Extra CLI arguments passed to `mesh-dev` via `[[plugin]] args = [...]`.
     #[serde(default)]
@@ -73,6 +77,10 @@ pub struct MeshSuiteConfig {
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "TOML node spec maps independent boolean node options"
+)]
 pub struct NodeSpec {
     pub name: String,
     #[serde(default)]

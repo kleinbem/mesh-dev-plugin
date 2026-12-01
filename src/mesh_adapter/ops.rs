@@ -27,7 +27,10 @@ use crate::faults::{
 use crate::mem_probe::read_self_rss_kb;
 use crate::server::AppState;
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "operation router builder takes shared plugin services"
+)]
 pub(super) fn register_operations(
     router: &mut OperationRouter,
     plugin_name: &str,
@@ -43,7 +46,7 @@ pub(super) fn register_operations(
         let state = state.clone();
         let plugin_name = plugin_name.to_string();
         let endpoint_base = endpoint_base.to_string();
-        let caps = negotiated_caps.clone();
+        let caps = negotiated_caps;
         router.add_json_default::<EmptyArgs, Value, _>(
             json_schema_operation::<EmptyArgs>(
                 "status",
