@@ -109,6 +109,14 @@ pub struct ModelLifecycleEvent {
 pub struct ExchangeRecord {
     pub exchange_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub served_exchange_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub served_attempt: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub served_target_peer_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub observation_id: Option<String>,
     pub endpoint: String,
     pub observation_point: String,
@@ -670,6 +678,18 @@ impl Inspector {
             }
             existing.last_seen_unix_ms = now_ms;
             existing.latency_ms = now_ms.saturating_sub(existing.first_seen_unix_ms);
+            if event.request_id.is_some() {
+                existing.request_id = event.request_id.clone();
+            }
+            if event.served_exchange_id.is_some() {
+                existing.served_exchange_id = event.served_exchange_id.clone();
+            }
+            if event.served_attempt.is_some() {
+                existing.served_attempt = event.served_attempt;
+            }
+            if event.served_target_peer_id.is_some() {
+                existing.served_target_peer_id = event.served_target_peer_id.clone();
+            }
             if event.observation_id.is_some() {
                 existing.observation_id = event.observation_id.clone();
             }
@@ -707,6 +727,10 @@ impl Inspector {
         ex.distinct_exchanges += 1;
         let record = ExchangeRecord {
             exchange_id: event.exchange_id.clone(),
+            request_id: event.request_id.clone(),
+            served_exchange_id: event.served_exchange_id.clone(),
+            served_attempt: event.served_attempt,
+            served_target_peer_id: event.served_target_peer_id.clone(),
             observation_id: event.observation_id.clone(),
             endpoint: event.endpoint.clone(),
             observation_point: event.observation_point.clone(),
@@ -1106,6 +1130,7 @@ mod tests {
 
         let ev1 = OpenAiExchangeEvent::parse(&json!({
             "exchange_id": "ex-1",
+            "request_id": "req-1",
             "phase": "request_received",
             "endpoint": "chat_completions",
             "observation_point": "gateway_ingress",
@@ -1117,6 +1142,10 @@ mod tests {
         .unwrap();
         let ev2 = OpenAiExchangeEvent::parse(&json!({
             "exchange_id": "ex-1",
+            "request_id": "req-1",
+            "served_exchange_id": "ex-1-repick",
+            "served_attempt": 2,
+            "served_target_peer_id": "peer-b",
             "phase": "exchange_finished",
             "endpoint": "chat_completions",
             "observation_point": "gateway_ingress",
@@ -1141,6 +1170,10 @@ mod tests {
 
         let ex = all.exchange.expect("exchange slice");
         assert_eq!(ex.len(), 1);
+        assert_eq!(ex[0].request_id.as_deref(), Some("req-1"));
+        assert_eq!(ex[0].served_exchange_id.as_deref(), Some("ex-1-repick"));
+        assert_eq!(ex[0].served_attempt, Some(2));
+        assert_eq!(ex[0].served_target_peer_id.as_deref(), Some("peer-b"));
         assert_eq!(
             ex[0].phases_seen,
             vec!["request_received", "exchange_finished"]
