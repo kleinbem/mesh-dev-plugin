@@ -21,6 +21,7 @@ Zero-GPU developer and test plugin for [Mesh-LLM](https://github.com/Mesh-LLM/me
 - **Workarounds need links:** Every workaround comment must include an open `upstream: Owner/repo#123` or `tracking: Owner/repo#123` link (`nix-check-workarounds .`). Never use closing keywords (`fix:`, `closes:`) before external repo links.
 - **Max 2,000 LoC per source file:** Keep every tracked source file (`.rs`, `.sh`) at or below 2,000 lines (`cargo xtask check-loc`, enforced in CI). Split larger modules into submodules before adding new code.
 - **Local builds:** Keep `CARGO_TARGET_DIR` under `~/.cache/` (never `/tmp`), run heavy builds at idle priority (`chrt --idle 0 ionice -c3 ... -j 4`), and commit in a dedicated jj workspace (`just jj::ws-new mesh-dev-plugin <name>`).
+- **Upstream Bug / PR Gate (`Mesh-LLM/mesh-llm`):** Before opening an upstream issue/PR or adding an `XFAIL` in `suites/`: (1) reproduce the failure **live** against a current `mesh-llm` binary in a clean env (with ambient `HF_*`, `MESH_LLM_*`, and proxy vars stripped), and (2) check process-wide startup (`mesh/crates/mesh-llm/src/main.rs` and `mesh-llm-host-runtime`), not only `plugin/runtime.rs`, to confirm `mesh-llm` does not already handle it. Flip `XFAIL` steps back to hard assertions once verified fixed live.
 
 ## Common Commands
 

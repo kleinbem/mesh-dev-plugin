@@ -203,12 +203,30 @@ pub(super) async fn run_single_suite(
             node_args.push(token.clone());
         }
 
-        let child = Command::new(&opts.mesh_llm_bin)
-            .args(&node_args)
-            .env_remove("HF_HUB_CACHE")
-            .env_remove("HF_XET_CACHE")
-            .env_remove("HF_HOME")
-            .env_remove("HUGGINGFACE_HUB_CACHE")
+        let mut cmd = Command::new(&opts.mesh_llm_bin);
+        cmd.args(&node_args);
+        for key in [
+            "HF_HUB_CACHE",
+            "HF_XET_CACHE",
+            "HF_HOME",
+            "HUGGINGFACE_HUB_CACHE",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "NO_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+            "no_proxy",
+        ] {
+            cmd.env_remove(key);
+        }
+        for (key, _) in std::env::vars() {
+            if key.starts_with("MESH_LLM_") {
+                cmd.env_remove(key);
+            }
+        }
+        let child = cmd
             .envs(&node.plugin_env)
             .envs(&node.node_env)
             .env("HOME", &node_home)
