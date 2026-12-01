@@ -11,6 +11,7 @@ greeting = "from-suite-02"
 default_delay_ms = 25
 strict_mode = true
 profile = "default"
+endpoint_url = "http://127.0.0.1:18080/v1"
 
 [mesh.openai_exchange_grant]
 endpoints = ["chat_completions", "completions", "responses"]
@@ -30,7 +31,7 @@ max_in_flight = 32
 name = "status op confirms typed [plugin.settings] propagation and negotiated capabilities"
 op = "status"
 expect_status = 200
-expect_json = { "received_settings.greeting" = "from-suite-02", "received_settings.default_delay_ms" = 25, "received_settings.strict_mode" = true, "received_settings.profile" = "default", "negotiated_capabilities.openai_exchange" = true, "negotiated_capabilities.plugin_status" = true, "negotiated_capabilities.local_channels" = true }
+expect_json = { "received_settings.greeting" = "from-suite-02", "received_settings.default_delay_ms" = 25, "received_settings.strict_mode" = true, "received_settings.profile" = "default", "received_settings.endpoint_url" = "http://127.0.0.1:18080/v1", "negotiated_capabilities.openai_exchange" = true, "negotiated_capabilities.plugin_status" = true, "negotiated_capabilities.local_channels" = true }
 
 [[step]]
 name = "GET /api/plugins/mesh-dev/manifest exposes full v3 plugin contract"
@@ -43,7 +44,14 @@ expect_contains = [
   "diagnose_model",
   "dev/virtual-echo",
   "mesh-dev/bus",
+  "register-mesh-plugin-ui.js",
 ]
+
+[[step]]
+name = "GET /api/plugins/mesh-dev/web-ui/main/register-mesh-plugin-ui.js serves bundled JS"
+console_http = { method = "GET", path = "/api/plugins/mesh-dev/web-ui/main/register-mesh-plugin-ui.js" }
+expect_status = 200
+expect_contains = ["registerMeshPluginUi"]
 
 [[step]]
 name = "stapled buffered GET /api/plugins/mesh-dev/http/ping echoes [plugin.settings]"

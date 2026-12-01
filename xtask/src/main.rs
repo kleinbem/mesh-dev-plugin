@@ -324,6 +324,13 @@ fn cmd_archive(root: &Path, target_arg: Option<&str>) -> Result<(), String> {
     for f in ["plugin.toml", "README.md", "LICENSE"] {
         fs::copy(root.join(f), pkg_root.join(f)).map_err(|e| format!("copy {f}: {e}"))?;
     }
+    let web_ui_dst = pkg_root.join("web-ui");
+    fs::create_dir_all(&web_ui_dst).map_err(|e| format!("create web-ui dir: {e}"))?;
+    fs::copy(
+        root.join("web-ui/register-mesh-plugin-ui.js"),
+        web_ui_dst.join("register-mesh-plugin-ui.js"),
+    )
+    .map_err(|e| format!("copy web-ui bundle: {e}"))?;
 
     let stable_name = format!("mesh-dev-{target}.tar.gz");
     let versioned_name = format!("mesh-dev-{version}-{target}.tar.gz");
