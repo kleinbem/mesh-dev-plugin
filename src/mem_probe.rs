@@ -249,53 +249,14 @@ fn probe_gpu_auto(meminfo: &ProcMemInfo, unified_memory: bool) -> Option<GpuMemo
             }],
         });
     }
-    if let Some(nvml) = probe_nvml() {
-        return Some(nvml);
-    }
     probe_nvidia_smi()
 }
 
 /// Return current used NVIDIA GPU VRAM in MiB across all devices, or `None` when
 /// no NVIDIA GPU / driver is present.
 pub fn probe_nvidia_used_mib() -> Option<u64> {
-    let info = probe_nvml().or_else(probe_nvidia_smi)?;
+    let info = probe_nvidia_smi()?;
     Some(info.total_mb.saturating_sub(info.free_mb))
-}
-
-#[cfg(feature = "nvml")]
-fn probe_nvml() -> Option<GpuMemoryInfo> {
-    let nvml = nvml_wrapper::Nvml::init().ok()?;
-    let count = nvml.device_count().ok()?;
-    let mut devices = Vec::new();
-    for idx in 0..count {
-        let Ok(dev) = nvml.device_by_index(idx) else {
-            continue;
-        };
-        let Ok(mem) = dev.memory_info() else {
-            continue;
-        };
-        devices.push(GpuDeviceMemory {
-            index: idx as usize,
-            free_mb: mem.free / (1024 * 1024),
-            total_mb: mem.total / (1024 * 1024),
-        });
-    }
-    if devices.is_empty() {
-        return None;
-    }
-    let free_mb = devices.iter().map(|d| d.free_mb).sum();
-    let total_mb = devices.iter().map(|d| d.total_mb).sum();
-    Some(GpuMemoryInfo {
-        source: "nvml".to_string(),
-        free_mb,
-        total_mb,
-        devices,
-    })
-}
-
-#[cfg(not(feature = "nvml"))]
-fn probe_nvml() -> Option<GpuMemoryInfo> {
-    None
 }
 
 fn probe_drm_sysfs() -> Option<GpuMemoryInfo> {
