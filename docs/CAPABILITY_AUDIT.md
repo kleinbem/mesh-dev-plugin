@@ -85,7 +85,7 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
   ```
   Unknown paths on the OpenAI ingress listener should be rejected with `404 Not Found` before
   auto-routing runs.
-- **Upstream**: `tracking: Mesh-LLM/mesh-llm#3186`, `upstream: Mesh-LLM/mesh-llm#3197`
+- **Upstream**: `tracking: Mesh-LLM/mesh-llm#3186`, `upstream: Mesh-LLM/mesh-llm#3197` (**Fixed** in `107e1e060`)
 - **Reproducer**: `suites/01-core-inference-and-inspector.toml` Step 18 (`XFAIL`).
 
 ### Bug #3 — `local_inference_observation.v1` does not observe plugin-hosted inference endpoints
@@ -126,7 +126,7 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
   before the plugin endpoint sends its HTTP response headers (e.g. during a slow TTFT prefill),
   the upstream `reqwest` `.send().await` future is not raced against client disconnect and runs
   to completion.
-- **Upstream**: `upstream: Mesh-LLM/mesh-llm#3194`
+- **Upstream**: `upstream: Mesh-LLM/mesh-llm#3194` (**Fixed** in `2fc1e3c79`)
 - **Reproducer**: Send a request to `dev/slow-ttft-15s` through `mesh-llm` and drop the client connection after ~1s; verify the upstream request cancels immediately instead of finishing after 15s.
 
 ### Bug #6 — Plain-HTTP plugin health probes fail without a system CA bundle and follow proxy settings on loopback
@@ -138,7 +138,7 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
   fails with `build health probe client: builder error` when no system CA certificates are present
   and marks every local plain-HTTP plugin endpoint `"unhealthy"` with `0` models. Loopback
   `http://` probes also honor `HTTP_PROXY`/`ALL_PROXY` instead of talking to loopback directly.
-- **Upstream**: `upstream: Mesh-LLM/mesh-llm#3196`
+- **Upstream**: `upstream: Mesh-LLM/mesh-llm#3196` (**Fixed** in `083c79a00`)
 - **Reproducer**: Run `mesh-dev test-suite` against `mesh-llm` in a Nix sandbox without `pkgs.cacert` (or with empty `SSL_CERT_FILE`/`SSL_CERT_DIR` and closed `HTTP_PROXY`).
 
 ### Bug #7 — Plugin control connection desyncs and drops with `"Plugin frame too large"` when host and plugin send concurrently
@@ -147,7 +147,7 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
 - **Location**: `mesh/crates/mesh-llm-host-runtime/src/plugin/transport.rs`
 - **Details**:
   The host transport loop runs `tokio::select!` over `outbound_rx.recv()` and `read_envelope(&mut stream)`, which performs two non-cancel-safe `read_exact` calls (4-byte length prefix then body). When an outbound envelope (such as an `openai_exchange.v1` or observation frame) becomes ready while an inbound frame is half-read, `select!` cancels the read, discards already-consumed bytes, and the next read interprets body bytes as a >16 MiB frame length.
-- **Upstream**: `upstream: Mesh-LLM/mesh-llm#3228`
+- **Upstream**: `upstream: Mesh-LLM/mesh-llm#3228`, `upstream: Mesh-LLM/mesh-llm#3229` (**Fixed** in `5ceaa50f5`)
 - **Reproducer**: `suites/01-core-inference-and-inspector.toml` (overlapping plugin requests with observation + `openai_exchange_grant` enabled, asserting `expect_log_not_contains = ["Plugin frame too large"]`).
 
 ---
