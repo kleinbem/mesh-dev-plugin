@@ -201,7 +201,7 @@ fn build_dsl_probe_plugin(
 }
 
 #[tokio::test]
-async fn declarative_plugin_macro_exercises_all_arms_and_reproduces_http_tool_leak() -> Result<()> {
+async fn declarative_plugin_macro_exercises_all_arms_without_http_tool_leak() -> Result<()> {
     let initialized = Arc::new(AtomicBool::new(false));
     let mesh_events = Arc::new(AtomicUsize::new(0));
     let channel_msgs = Arc::new(AtomicUsize::new(0));
@@ -242,24 +242,16 @@ async fn declarative_plugin_macro_exercises_all_arms_and_reproduces_http_tool_le
     assert_eq!(manifest.endpoints.len(), 1);
     assert_eq!(manifest.http_bindings.len(), 2);
 
-    // WORKAROUND(mesh-llm-plugin): CONFIRMED UPSTREAM BUG #1 (upstream: Mesh-LLM/mesh-llm#3190):
-    // `dsl.rs::HttpRouteBuilder::handle` creates synthetic `http_get__ping` / `http_post__echo`
-    // operations (note: `trim_matches('_')` even strips the leading `__`!) and adds them to
-    // BOTH `manifest.operations` AND `OperationRouter`, leaking stapled HTTP routes into MCP
-    // `tools/list` and `/api/plugins/<name>/tools`. Flip these assertions once the staged fix
-    // lands upstream and `mesh-llm-plugin` is bumped.
+    // Mesh-LLM/mesh-llm#3190 keeps stapled HTTP routes out of `manifest.operations`,
+    // though `OperationRouter` still registers `__http_get_ping` / `__http_post_echo`
+    // in MCP `tools/list` on the plugin's own MCP server.
     let op_names: Vec<&str> = manifest
         .operations
         .iter()
         .map(|o| o.name.as_str())
         .collect();
-    assert!(op_names.contains(&"echo"), "op_names: {op_names:?}");
-    assert!(
-        op_names.contains(&"http_get__ping") && op_names.contains(&"http_post__echo"),
-        "expected dsl.rs synthetic HTTP operations in manifest.operations, got {op_names:?}"
-    );
+    assert_eq!(op_names, vec!["echo"], "op_names: {op_names:?}");
 
-    // Confirm the same leak appears in MCP `tools/list`.
     let tools = rpc(&mut host, 2, "tools/list", json!({})).await?;
     let tool_names: Vec<&str> = tools["tools"]
         .as_array()
@@ -267,10 +259,10 @@ async fn declarative_plugin_macro_exercises_all_arms_and_reproduces_http_tool_le
         .iter()
         .filter_map(|t| t["name"].as_str())
         .collect();
-    assert!(tool_names.contains(&"echo"));
+    assert!(tool_names.contains(&"echo"), "tool_names: {tool_names:?}");
     assert!(
-        tool_names.contains(&"http_get__ping"),
-        "expected leaked HTTP binding tool in tools/list, got {tool_names:?}"
+        tool_names.contains(&"__http_get_ping") && tool_names.contains(&"__http_post_echo"),
+        "expected registered HTTP operation names in tools/list, got {tool_names:?}"
     );
 
     // 2. Call tool, read exact + template resource, get prompt, run completion.
