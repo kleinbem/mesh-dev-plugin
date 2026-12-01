@@ -720,7 +720,7 @@ pub async fn run_mesh_plugin(dev_args: DevArgs) -> Result<()> {
 
     let result = tokio::select! {
         res = PluginRuntime::run(plugin) => res,
-        _ = shutdown_signal() => Ok(()),
+        sig = shutdown_signal() => sig.map_err(anyhow::Error::msg),
     };
 
     // Signal shutdown immediately so in-flight streams and background tasks exit promptly.
@@ -747,23 +747,33 @@ pub async fn run_mesh_plugin(dev_args: DevArgs) -> Result<()> {
     result
 }
 
-async fn shutdown_signal() {
+async fn shutdown_signal() -> Result<(), String> {
     #[cfg(unix)]
     {
         match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
             Ok(mut term) => {
                 tokio::select! {
-                    _ = term.recv() => {},
-                    _ = tokio::signal::ctrl_c() => {},
+                    _ = term.recv() => return Ok(()),
+                    res = tokio::signal::ctrl_c() => {
+                        match res {
+                            Ok(()) => return Ok(()),
+                            Err(err) => {
+                                tracing::warn!("failed to register Ctrl-C handler; waiting on SIGTERM: {err}");
+                                let _ = term.recv().await;
+                                return Ok(());
+                            }
+                        }
+                    }
                 }
-                return;
             }
             Err(err) => {
                 tracing::warn!("failed to register SIGTERM handler; falling back to Ctrl-C: {err}");
             }
         }
     }
-    let _ = tokio::signal::ctrl_c().await;
+    tokio::signal::ctrl_c()
+        .await
+        .map_err(|err| format!("failed to register shutdown signal handler: {err}"))
 }
 
 #[cfg(test)]
