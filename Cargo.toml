@@ -46,7 +46,7 @@ clap = { version = "4", features = ["derive", "env"] }
 futures-util = "0.3"
 hex = "0.4"
 mesh-llm-plugin = { git = "https://github.com/Mesh-LLM/mesh-llm.git", rev = "083c1ff5176bd699117a7736e2e51be14228eb3a" }
-nvml-wrapper = { version = "0.10", optional = true }
+nvml-wrapper = { version = "0.13", optional = true }
 rmcp = { version = "3", features = ["server"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
