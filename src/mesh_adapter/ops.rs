@@ -3,6 +3,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use mesh_llm_plugin::peer_evidence::{
+    PeerEvidenceVerificationRequest, PeerEvidenceVerificationResult,
+};
 use mesh_llm_plugin::{
     OperationRouter, PluginError, host_capabilities, json_channel_message, json_schema_operation,
     proto,
@@ -709,6 +712,32 @@ pub(super) fn register_operations(
                         "cleared": true,
                         "source": args.source,
                     }))
+                })
+            },
+        );
+    }
+
+    // verify_peer_evidence
+    {
+        router.add_json::<PeerEvidenceVerificationRequest, PeerEvidenceVerificationResult, _>(
+            json_schema_operation::<PeerEvidenceVerificationRequest>(
+                "verify_peer_evidence",
+                "Verify peer evidence (rejects null or {\"reject\": true}; accepts otherwise).",
+            ),
+            move |args, _ctx| {
+                Box::pin(async move {
+                    const FAR_FUTURE_UNIX_SECS: u64 = 4_102_444_800;
+                    let reject = args.evidence.is_null()
+                        || args
+                            .evidence
+                            .get("reject")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                    Ok(PeerEvidenceVerificationResult {
+                        accepted: !reject,
+                        valid_until: FAR_FUTURE_UNIX_SECS,
+                        reason: reject.then(|| "rejected by mesh-dev test verifier".to_string()),
+                    })
                 })
             },
         );

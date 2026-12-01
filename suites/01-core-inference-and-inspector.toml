@@ -187,12 +187,10 @@ expect_status = 200
 expect_json = { "inspector.observation.finished_executions" = { gte = 1 } }
 expect_failure_note = "Confirmed upstream gap in mesh-llm 0.80.0 (tracking: Mesh-LLM/mesh-llm#3187, upstream: Mesh-LLM/mesh-llm#3209): local_inference_observation.v1 only wires observe_frontend() into native Skippy; plugin-hosted OpenAI endpoints report 0 executions."
 
-# WORKAROUND(mesh-llm): XFAIL probe until OpenAI ingress returns 404 on unknown /api/... POSTs (tracking: Mesh-LLM/mesh-llm#3186, upstream: Mesh-LLM/mesh-llm#3197).
 [[step]]
-name = "UPSTREAM PROBE #5: unknown /api/... POST on OpenAI ingress returns 404 (expected bug)"
+name = "unknown /api/... POST on OpenAI ingress returns 404 (#3197)"
 openai = { method = "POST", path = "/api/plugins/mesh-dev/tools/env_probe", body = {} }
 expect_status = 404
-expect_failure_note = "Confirmed upstream bug in mesh-llm 0.80.0 (tracking: Mesh-LLM/mesh-llm#3186, upstream: Mesh-LLM/mesh-llm#3197): OpenAI ingress port routes unknown /api/... POSTs to a default plugin inference model instead of returning 404."
 
 [[step]]
 name = "inspect_recent returns bounded records across sources"
@@ -200,6 +198,29 @@ op = "inspect_recent"
 input = { source = "all", limit = 10 }
 expect_status = 200
 expect_json = { "http" = { len_gte = 1 }, "exchange" = { len_gte = 1 } }
+
+[[step]]
+name = "streaming client disconnect cancels upstream dev/slow-sse-1tps"
+openai = { method = "POST", path = "/v1/chat/completions", headers = { x-mesh-dev-tokens = "30", x-mesh-dev-interval-ms = "200" }, body = { model = "dev/slow-sse-1tps", stream = true, messages = [{ role = "user", content = "cancel-mid-stream" }] }, background = "stream_cancel" }
+timeout_ms = 1000
+
+[[step]]
+name = "wait briefly then drop streaming request"
+sleep_ms = 500
+
+[[step]]
+name = "abort streaming request socket"
+drop_background = "stream_cancel"
+
+[[step]]
+name = "wait briefly for upstream cancellation to record"
+sleep_ms = 500
+
+[[step]]
+name = "stats confirms client disconnect was propagated to plugin"
+op = "stats"
+expect_status = 200
+expect_json = { "inspector.http.client_disconnected" = { gte = 1 } }
 
 [[step]]
 name = "clear empties ring buffers"

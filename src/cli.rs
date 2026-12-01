@@ -191,6 +191,14 @@ pub struct DevArgs {
     )]
     pub enable_request_transform: bool,
 
+    /// Opt in to declaring `peer_evidence_verifier` (`mesh-dev.evidence.v1` / `verify_peer_evidence`).
+    #[arg(
+        long,
+        env = "MESH_DEV_ENABLE_PEER_EVIDENCE_VERIFIER",
+        default_value_t = false
+    )]
+    pub enable_peer_evidence_verifier: bool,
+
     /// Disable advertising the built-in `dev/virtual-echo` virtual model.
     #[arg(long, env = "MESH_DEV_NO_VIRTUAL_MODEL", default_value_t = false)]
     pub no_virtual_model: bool,
@@ -235,6 +243,7 @@ impl Default for DevArgs {
             exit_on_start: None,
             unhealthy_on_start: None,
             enable_request_transform: false,
+            enable_peer_evidence_verifier: false,
             no_virtual_model: false,
             allow_public_mesh: false,
             api_key: None,

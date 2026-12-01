@@ -18,6 +18,7 @@ use mesh_llm_plugin::models::ASSET_CAPABILITY;
 use mesh_llm_plugin::openai_exchange::{
     OpenAiAdmissionDecision, OpenAiExchangeDecision, OpenAiExchangeEvent, openai_exchange_hook,
 };
+use mesh_llm_plugin::peer_evidence::{PeerEvidenceVerificationRequest, peer_evidence_verifier};
 use mesh_llm_plugin::plugin_status::plugin_status;
 use mesh_llm_plugin::request_transform::request_transform;
 use mesh_llm_plugin::{
@@ -237,6 +238,10 @@ pub fn build_manifest_with_options(
         .item(operation::<ClearArgs>(
             "clear",
             "Clear bounded inspector ring buffers and reset counters for the selected source.",
+        ))
+        .item(operation::<PeerEvidenceVerificationRequest>(
+            "verify_peer_evidence",
+            "Verify peer evidence (rejects null or {\"reject\": true}; accepts otherwise).",
         ));
 
     if !dev_args.no_virtual_model {
@@ -250,6 +255,13 @@ pub fn build_manifest_with_options(
 
     if dev_args.enable_request_transform {
         builder = builder.item(request_transform());
+    }
+
+    if dev_args.enable_peer_evidence_verifier {
+        builder = builder.item(peer_evidence_verifier(
+            "mesh-dev.evidence.v1",
+            "verify_peer_evidence",
+        ));
     }
 
     builder.build()
@@ -836,5 +848,21 @@ mod tests {
                 .iter()
                 .any(|op| op.name == "create_task")
         );
+        assert!(manifest.peer_evidence_verifier.is_none());
+
+        let verifier_args = DevArgs {
+            enable_peer_evidence_verifier: true,
+            ..DevArgs::default()
+        };
+        let verifier_manifest = build_manifest_with_options(
+            "http://127.0.0.1:0/v1",
+            DEFAULT_PLUGIN_NAME,
+            &verifier_args,
+        );
+        let verifier = mesh_llm_plugin::peer_evidence::validate_manifest(&verifier_manifest)
+            .expect("valid peer_evidence_verifier")
+            .expect("peer_evidence_verifier present");
+        assert_eq!(verifier.namespace, "mesh-dev.evidence.v1");
+        assert_eq!(verifier.handler, "verify_peer_evidence");
     }
 }
