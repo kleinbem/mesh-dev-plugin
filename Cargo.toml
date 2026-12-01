@@ -1,0 +1,94 @@
+[workspace]
+resolver = "2"
+members = [".", "xtask"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.99"
+license = "Apache-2.0"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+undocumented_unsafe_blocks = "warn"
+multiple_unsafe_ops_per_block = "warn"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+wildcard_imports = "warn"
+redundant_clone = "warn"
+string_add = "warn"
+struct_excessive_bools = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
+[package]
+name = "mesh-dev"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Zero-GPU developer and test plugin for Mesh-LLM: programmable fake OpenAI models, supervision fault injection, and live observation/exchange inspection."
+repository = "https://github.com/kleinbem/mesh-dev-plugin"
+
+[lints]
+workspace = true
+
+[lib]
+name = "mesh_dev"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mesh-dev"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+bytes = "1"
+clap = { version = "4", features = ["derive", "env"] }
+futures-util = "0.3"
+hex = "0.4"
+mesh-llm-plugin = { git = "https://github.com/Mesh-LLM/mesh-llm.git", rev = "083c1ff5176bd699117a7736e2e51be14228eb3a" }
+rmcp = { version = "3", features = ["server"] }
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util", "signal", "process", "fs"] }
+tokio-stream = "0.1"
+toml = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+
+# Size-optimize cold CLI/HTTP/MCP/TOML crates while keeping hot paths fast.
+[profile.release.package.clap]
+opt-level = "z"
+[profile.release.package.clap_builder]
+opt-level = "z"
+[profile.release.package.axum]
+opt-level = "z"
+[profile.release.package.hyper]
+opt-level = "z"
+[profile.release.package.hyper-util]
+opt-level = "z"
+[profile.release.package.rmcp]
+opt-level = "z"
+[profile.release.package.schemars]
+opt-level = "z"
+[profile.release.package.mesh-llm-plugin]
+opt-level = "z"
+[profile.release.package.mesh-llm-config]
+opt-level = "z"
+[profile.release.package.mesh-llm-types]
+opt-level = "z"
+[profile.release.package.toml]
+opt-level = "z"
