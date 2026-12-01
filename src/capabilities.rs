@@ -12,11 +12,12 @@ use std::time::Duration;
 use mesh_llm_plugin::request_transform::{RequestTransformInput, RequestTransformOutput};
 use mesh_llm_plugin::{
     CompletionRouter, HostInferenceRequest, PluginConfigSchemaBuilder, PluginError, PluginResult,
-    PromptRouter, ResourceRouter, TaskRouter, TaskStore, VirtualModelInvocation,
-    VirtualModelResponse, VirtualModelRouter, bind_side_stream, complete_result, config_boolean,
-    config_enum, config_integer, config_schema, config_setting, config_string, get_prompt_result,
-    get_task_result, operation_with_schema, prompt, prompt_argument, proto, read_resource_result,
-    resource_template, task, text_resource,
+    PluginWebUiBuilder, PromptRouter, ResourceRouter, TaskRouter, TaskStore,
+    VirtualModelInvocation, VirtualModelResponse, VirtualModelRouter, bind_side_stream,
+    complete_result, config_boolean, config_enum, config_integer, config_schema, config_setting,
+    config_string, config_url, get_prompt_result, get_task_result, operation_with_schema, prompt,
+    prompt_argument, proto, read_resource_result, resource_template, task, text_resource, web_ui,
+    web_ui_bundle, web_ui_config_section, web_ui_page,
 };
 use rmcp::model::{
     ContentBlock, DetailedTask, PromptMessage, ResourceContents, Role, TaskPayload, TaskStatus,
@@ -80,6 +81,35 @@ pub fn build_config_schema(plugin_name: &str) -> PluginConfigSchemaBuilder {
             config_setting("profile", config_enum(["default", "slow", "faulty"]))
                 .description("Enum setting exercising allowed-values validation.")
                 .default_value(&json!("default")),
+        )
+        .setting(
+            config_setting("endpoint_url", config_url())
+                .description("URL setting exercising config_url schema validation.")
+                .default_value(&json!("http://127.0.0.1:18080/v1")),
+        )
+}
+
+pub fn build_web_ui() -> PluginWebUiBuilder {
+    web_ui()
+        .bundle(web_ui_bundle("main", "web-ui"))
+        .page(
+            web_ui_page(
+                "overview",
+                "Mesh Dev",
+                "overview",
+                "register-mesh-plugin-ui.js",
+            )
+            .bundle_id("main")
+            .primary_placement(),
+        )
+        .config_section(
+            web_ui_config_section(
+                "diagnostics",
+                "Mesh Dev Diagnostics",
+                "register-mesh-plugin-ui.js",
+            )
+            .parent_tab("integrations")
+            .bundle_id("main"),
         )
 }
 

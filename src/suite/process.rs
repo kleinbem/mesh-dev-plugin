@@ -62,6 +62,13 @@ pub(super) async fn build_local_archive(tmp_home: &Path) -> Result<PathBuf> {
         .context("serialize plugin-manifest.json")?;
     std::fs::write(pkg_dir.join("plugin-manifest.json"), pkg_manifest)?;
 
+    let web_ui_dir = pkg_dir.join("web-ui");
+    std::fs::create_dir_all(&web_ui_dir)?;
+    std::fs::write(
+        web_ui_dir.join("register-mesh-plugin-ui.js"),
+        include_str!("../../web-ui/register-mesh-plugin-ui.js"),
+    )?;
+
     let archive = tmp_home.join("mesh-dev-local.tar.gz");
     let tar = Command::new("tar")
         .args([

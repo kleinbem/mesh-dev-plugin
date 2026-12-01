@@ -45,7 +45,7 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
 | 18 | `request_transform.v1` (host-private pre-inference transform) | Yes (`with_request_transform`) | **No** | **PASS** (`unchanged`, `tag_system`, `reject`, `corrupt_model` rejected) | `suites/03` (10/10 steps) |
 | 19 | `local_inference_observation.v1` (`allow_inference_observation = true`) | Yes (`subscribe_inference_observation`) | **No** | **PARTIAL / GAP (Bug #3)** — subscribes cleanly, 0 events for plugin endpoints | `suites/01` Steps 16–17 |
 | 20 | Host supervision, health checks, startup grace & crash restart | Yes (`with_health`, `STARTUP_DISABLED_ERROR_CODE`) | Partial (no `on_initialize`) | **PASS** (`--startup-delay-secs`, `inject_crash` restart recovery) | `suites/02` Steps 39–40, `suites/04` |
-| 21 | `web_ui` static bundle & slots (`chat_message`, `logs_request`) | Yes (`web_ui(...)`) | Yes (`web_ui: [...]`) | Not exercised (headless test plugin) | — |
+| 21 | `web_ui` static bundle & slots (`overview`, `diagnostics` config section) | Yes (`web_ui(...)`) | Yes (`web_ui: [...]`) | Added (`web-ui/register-mesh-plugin-ui.js` bundle + manifest + archive) | `suites/02` Step 3, `tests/declarative_dsl.rs` |
 | 22 | `model_assets.v1` host-managed `[[models]]` (`PrepareModelAssetsRequest`) | Yes (`models::ASSET_CAPABILITY`) | No | **PASS** (`local_dir` + `options.alias`) | `suites/10-model-assets.toml` |
 
 ---

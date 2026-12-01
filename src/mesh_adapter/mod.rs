@@ -36,7 +36,8 @@ use tokio::task::JoinHandle;
 use crate::capabilities::{
     LOCAL_BUS_CHANNEL, SharedTaskStore, VIRTUAL_MODEL_HANDLER, VIRTUAL_MODEL_ID,
     apply_request_transform, build_completion_router, build_config_schema, build_prompt_router,
-    build_resource_router, build_task_router, build_virtual_model_router, handle_open_stream,
+    build_resource_router, build_task_router, build_virtual_model_router, build_web_ui,
+    handle_open_stream,
 };
 use crate::cli::DevArgs;
 use crate::faults::{ExchangePolicyDecision, FaultController, HealthFaultMode};
@@ -114,6 +115,7 @@ pub fn build_manifest_with_options(
         .item(capability("endpoint:inference/openai_compatible"))
         .item(capability("backend:mesh-dev"))
         .item(build_config_schema(plugin_name))
+        .item(build_web_ui())
         .item(
             openai_http_inference_endpoint(ENDPOINT_ID, endpoint_base)
                 .managed_by_plugin(true)
@@ -787,7 +789,12 @@ mod tests {
             manifest.endpoints[0].protocol.as_deref(),
             Some("openai_compatible")
         );
-        assert!(manifest.config_schema.is_some());
+        let schema = manifest.config_schema.as_ref().expect("config_schema");
+        assert!(schema.settings.iter().any(|s| s.key == "endpoint_url"));
+        let web_ui = manifest.web_ui.as_ref().expect("web_ui");
+        assert_eq!(web_ui.bundles.len(), 1);
+        assert_eq!(web_ui.pages.len(), 1);
+        assert_eq!(web_ui.config_sections.len(), 1);
         assert_eq!(manifest.http_bindings.len(), 3);
         assert_eq!(manifest.resources.len(), 2);
         assert_eq!(manifest.resource_templates.len(), 1);
