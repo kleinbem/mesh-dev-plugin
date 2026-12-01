@@ -47,6 +47,7 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
 | 20 | Host supervision, health checks, startup grace & crash restart | Yes (`with_health`, `STARTUP_DISABLED_ERROR_CODE`) | Partial (no `on_initialize`) | **PASS** (`--startup-delay-secs`, `inject_crash` restart recovery) | `suites/02` Steps 39–40, `suites/04` |
 | 21 | `web_ui` static bundle & slots (`overview`, `diagnostics` config section) | Yes (`web_ui(...)`) | Yes (`web_ui: [...]`) | Added (`web-ui/register-mesh-plugin-ui.js` bundle + manifest + archive) | `suites/02` Step 3, `tests/declarative_dsl.rs` |
 | 22 | `model_assets.v1` host-managed `[[models]]` (`PrepareModelAssetsRequest`) | Yes (`models::ASSET_CAPABILITY`) | No | **PASS** (`local_dir` + `options.alias`) | `suites/10-model-assets.toml` |
+| 23 | `peer_evidence_verifier` (`--enable-peer-evidence-verifier`, `verify_peer_evidence`) | Yes (`peer_evidence_verifier`) | No | Added (`mesh-dev.evidence.v1`, opt-in) | `src/mesh_adapter/mod.rs` unit test |
 
 ---
 

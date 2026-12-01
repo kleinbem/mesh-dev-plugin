@@ -44,12 +44,17 @@ expect_contains = [
   "diagnose_model",
   "dev/virtual-echo",
   "mesh-dev/bus",
-  "register-mesh-plugin-ui.js",
 ]
 
 [[step]]
-name = "GET /api/plugins/mesh-dev/web-ui/main/register-mesh-plugin-ui.js serves bundled JS"
-console_http = { method = "GET", path = "/api/plugins/mesh-dev/web-ui/main/register-mesh-plugin-ui.js" }
+name = "GET /api/plugins/mesh-dev/web-ui exposes Web UI metadata"
+console_http = { method = "GET", path = "/api/plugins/mesh-dev/web-ui" }
+expect_status = 200
+expect_contains = ["register-mesh-plugin-ui.js"]
+
+[[step]]
+name = "GET /api/plugins/mesh-dev/web-ui/assets/register-mesh-plugin-ui.js serves bundled JS"
+console_http = { method = "GET", path = "/api/plugins/mesh-dev/web-ui/assets/register-mesh-plugin-ui.js" }
 expect_status = 200
 expect_contains = ["registerMeshPluginUi"]
 
