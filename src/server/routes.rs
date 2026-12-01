@@ -179,6 +179,15 @@ pub async fn chat_completions(
     headers: HeaderMap,
     Json(req): Json<ChatCompletionRequest>,
 ) -> Response {
+    if req.messages.is_empty() || req.messages.iter().any(|m| m.role.trim().is_empty()) {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "messages must be non-empty and every message must specify a non-empty role",
+            "invalid_request_error",
+            "invalid_messages",
+            None,
+        );
+    }
     let prompt_text = extract_chat_prompt(&req.messages);
     let model = default_model_if_empty(&state, req.model);
     let norm = NormalizedRequest {

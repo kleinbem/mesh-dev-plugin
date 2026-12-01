@@ -33,6 +33,7 @@ use crate::server::routes::{
 /// Ensures client TCP disconnects release the semaphore permit immediately and record
 /// `HttpOutcome::ClientDisconnected` if the stream did not reach a terminal completion state.
 struct CancelOnDrop {
+    state: AppState,
     inspector: Inspector,
     seq: u64,
     endpoint: &'static str,
@@ -86,7 +87,12 @@ impl CancelOnDrop {
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
         if !self.finished {
-            self.emit(HttpOutcome::ClientDisconnected);
+            let outcome = if self.state.is_shutting_down() {
+                HttpOutcome::InjectedError
+            } else {
+                HttpOutcome::ClientDisconnected
+            };
+            self.emit(outcome);
         }
     }
 }
@@ -219,6 +225,7 @@ pub(super) async fn handle_streaming(
     pre_guard.armed = false;
 
     let guard = CancelOnDrop {
+        state: state.clone(),
         inspector: state.inspector.clone(),
         seq,
         endpoint: req.surface.path(),
