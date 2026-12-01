@@ -209,8 +209,11 @@ async fn require_bearer_auth(
         .headers()
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.strip_prefix("Bearer "))
-        .is_some_and(|tok| constant_time_eq(tok.as_bytes(), expected.as_bytes()));
+        .and_then(|s| s.split_once(' '))
+        .is_some_and(|(scheme, tok)| {
+            scheme.eq_ignore_ascii_case("Bearer")
+                && constant_time_eq(tok.as_bytes(), expected.as_bytes())
+        });
     if !authorized {
         return (
             StatusCode::UNAUTHORIZED,

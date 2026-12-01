@@ -149,11 +149,11 @@ pub fn parse_proc_swaps(raw: &str) -> (u64, u64) {
     for line in raw.lines().skip(1) {
         let mut cols = line.split_whitespace();
         let Some(name) = cols.next() else { continue };
-        let _kind = cols.next();
+        let Some(kind) = cols.next() else { continue };
         let Some(size_kb) = cols.next().and_then(|s| s.parse::<u64>().ok()) else {
             continue;
         };
-        if name.contains("zram") {
+        if kind != "file" && name.contains("zram") {
             zram_kb = zram_kb.saturating_add(size_kb);
         } else {
             disk_kb = disk_kb.saturating_add(size_kb);
