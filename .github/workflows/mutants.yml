@@ -37,6 +37,7 @@ jobs:
           set +e
           cargo mutants --locked -p mesh-dev --file "${{ matrix.file }}" --timeout 60 --output .
           rc=$?
+          set -e
           {
             echo "### Mutation Testing: \`${{ matrix.file }}\`"
           } >> "$GITHUB_STEP_SUMMARY"

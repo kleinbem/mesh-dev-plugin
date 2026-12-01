@@ -242,11 +242,8 @@ impl FaultController {
         }
     }
 
-    pub fn loading_remaining_ms(&self) -> u64 {
-        let Ok(guard) = self.inner.read() else {
-            return 0;
-        };
-        let Some(until) = guard.loading_until else {
+    fn remaining_ms(loading_until: Option<Instant>) -> u64 {
+        let Some(until) = loading_until else {
             return 0;
         };
         let now = Instant::now();
@@ -255,6 +252,13 @@ impl FaultController {
         } else {
             (until - now).as_millis() as u64
         }
+    }
+
+    pub fn loading_remaining_ms(&self) -> u64 {
+        let Ok(guard) = self.inner.read() else {
+            return 0;
+        };
+        Self::remaining_ms(guard.loading_until)
     }
 
     pub fn is_loading(&self) -> bool {
@@ -312,6 +316,9 @@ impl FaultController {
                 | Some(ModelOverride {
                     behavior: OverrideBehavior::Default,
                     ..
+                })
+                | Some(ModelOverride {
+                    remaining: Some(0), ..
                 }) => {
                     g.model_overrides.remove(&model);
                 }
@@ -371,18 +378,20 @@ impl FaultController {
     }
 
     pub fn snapshot(&self) -> FaultSnapshot {
-        let loading_remaining_ms = self.loading_remaining_ms();
         self.inner
             .read()
-            .map(|g| FaultSnapshot {
-                health: g.health.clone(),
-                http: g.http.clone(),
-                loading: loading_remaining_ms > 0,
-                loading_remaining_ms,
-                model_overrides: g.model_overrides.clone(),
-                exchange_policy: g.exchange_policy.clone(),
-                transform_policy: g.transform_policy.clone(),
-                keep_memory_reason: g.keep_memory_reason.clone(),
+            .map(|g| {
+                let loading_remaining_ms = Self::remaining_ms(g.loading_until);
+                FaultSnapshot {
+                    health: g.health.clone(),
+                    http: g.http.clone(),
+                    loading: loading_remaining_ms > 0,
+                    loading_remaining_ms,
+                    model_overrides: g.model_overrides.clone(),
+                    exchange_policy: g.exchange_policy.clone(),
+                    transform_policy: g.transform_policy.clone(),
+                    keep_memory_reason: g.keep_memory_reason.clone(),
+                }
             })
             .unwrap_or(FaultSnapshot {
                 health: HealthFaultMode::Ok,

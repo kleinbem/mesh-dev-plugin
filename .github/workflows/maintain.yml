@@ -26,7 +26,7 @@ jobs:
           echo "Pinned mesh-llm-plugin rev: $pinned"
           resp=$(gh api "repos/Mesh-LLM/mesh-llm/compare/${pinned}...main")
           total_files=$(printf '%s' "$resp" | jq '.files | length')
-          changed=$(printf '%s' "$resp" | jq '[.files[] | select(.filename | startswith("mesh/crates/mesh-llm-plugin/")) | .filename] | length')
+          changed=$(printf '%s' "$resp" | jq '[.files[] | select((.filename | startswith("mesh/crates/mesh-llm-plugin/")) or ((.previous_filename // "") | startswith("mesh/crates/mesh-llm-plugin/"))) | .filename] | length')
           suffix=""
           if [ "$total_files" -ge 300 ]; then
             suffix=" (incomplete: compare response capped at 300 files)"

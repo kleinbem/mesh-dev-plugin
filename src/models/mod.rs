@@ -219,7 +219,10 @@ pub fn resolve_behavior(
             }
             OverrideBehavior::SlowSse => {
                 let token_count = requested_max_tokens
-                    .or_else(|| header_u64(headers, "x-mesh-dev-tokens").map(|n| n as u32))
+                    .or_else(|| {
+                        header_u64(headers, "x-mesh-dev-tokens")
+                            .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+                    })
                     .unwrap_or(20)
                     .clamp(1, 256);
                 return ResolvedBehavior::SlowSse {
@@ -254,7 +257,10 @@ pub fn resolve_behavior(
                     parsed_ms
                 };
                 let token_count = requested_max_tokens
-                    .or_else(|| header_u64(headers, "x-mesh-dev-tokens").map(|n| n as u32))
+                    .or_else(|| {
+                        header_u64(headers, "x-mesh-dev-tokens")
+                            .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+                    })
                     .unwrap_or(20)
                     .clamp(1, 256);
                 return ResolvedBehavior::SlowSse {

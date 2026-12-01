@@ -120,7 +120,7 @@ jobs:
           {
             echo "### Rust Coverage (\`mesh-dev\` + \`xtask\`)"
             echo '```'
-            cargo llvm-cov --locked --workspace --summary-only --show-missing-lines --fail-under-lines 42.0 -- --test-threads 1 | tee /tmp/cov.txt /dev/stderr
+            CARGO_TERM_COLOR=never cargo llvm-cov --locked --workspace --summary-only --show-missing-lines --fail-under-lines 42.0 -- --test-threads 1 | tee /tmp/cov.txt /dev/stderr
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           cargo xtask check-coverage /tmp/cov.txt
