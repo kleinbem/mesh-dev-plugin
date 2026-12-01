@@ -1,0 +1,32 @@
+name = "10-model-assets"
+description = "Verifies host-managed [[models]] (provider = \"mesh-dev\") via model_assets.v1, local_dir source resolution, alias override, and PrepareModelAssetsRequest."
+
+[mesh]
+ready_timeout_ms = 30000
+
+[[mesh.models]]
+model = "local/test-fixture"
+provider = "mesh-dev"
+variant = "fixture.gguf"
+source = { local_dir = "${REPO_ROOT}/fixtures/model-assets" }
+options = { alias = "dev/managed-fixture" }
+
+[[step]]
+name = "v1/models lists prepared managed model alias"
+openai = { method = "GET", path = "/v1/models" }
+poll = true
+timeout_ms = 20000
+expect_status = 200
+expect_contains = ["dev/managed-fixture"]
+
+[[step]]
+name = "managed model serves deterministic inference echoing prompt"
+openai = { method = "POST", path = "/v1/chat/completions", body = { model = "dev/managed-fixture", messages = [{ role = "user", content = "hello managed asset" }] } }
+expect_status = 200
+expect_json = { "choices.0.message.content|json.model" = "dev/managed-fixture", "choices.0.message.content|json.prompt" = "hello managed asset" }
+
+[[step]]
+name = "status reports prepared_models from model_assets.v1"
+op = "status"
+expect_status = 200
+expect_json = { "prepared_models.0.advertised_id" = "dev/managed-fixture", "prepared_models.0.repo" = "local/test-fixture" }
