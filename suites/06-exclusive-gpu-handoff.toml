@@ -13,6 +13,8 @@ plugin_args = ["--max-concurrency", "8"]
 # Long native requests must still run when the next steps check them. 96 tokens is enough on CPU
 # and Metal runners; a fast GPU needs more (900 on an L4). Keep it under half the 2048-token
 # context: the runtime keeps the previous answer cached, and two longer ones fail to decode.
+# They send ignore_eos and temperature 0 so each one runs to the full count; the model can
+# otherwise end its answer early and finish before the check.
 env_defaults = { MESH_DEV_NATIVE_LONG_TOKENS = "96" }
 
 [mesh.node_env]
@@ -170,7 +172,7 @@ expect_status = 200
 
 [[step]]
 name = "RST: long native request keeps the model busy"
-openai = { method = "POST", path = "/v1/chat/completions", body = { model = "native-qwen", max_tokens = "${MESH_DEV_NATIVE_LONG_TOKENS}", messages = [{ role = "user", content = "Count from one to two thousand, one number per line." }] }, background = "busy-rst" }
+openai = { method = "POST", path = "/v1/chat/completions", body = { model = "native-qwen", max_tokens = "${MESH_DEV_NATIVE_LONG_TOKENS}", temperature = 0, ignore_eos = true, messages = [{ role = "user", content = "Count from one to two thousand, one number per line." }] }, background = "busy-rst" }
 timeout_ms = 180000
 log_mark = "disconnect-rst"
 
@@ -211,7 +213,7 @@ expect_status = 200
 
 [[step]]
 name = "FIN: long native request keeps the model busy"
-openai = { method = "POST", path = "/v1/chat/completions", body = { model = "native-qwen", max_tokens = "${MESH_DEV_NATIVE_LONG_TOKENS}", messages = [{ role = "user", content = "Count from one to two thousand, one number per line." }] }, background = "busy-fin" }
+openai = { method = "POST", path = "/v1/chat/completions", body = { model = "native-qwen", max_tokens = "${MESH_DEV_NATIVE_LONG_TOKENS}", temperature = 0, ignore_eos = true, messages = [{ role = "user", content = "Count from one to two thousand, one number per line." }] }, background = "busy-fin" }
 timeout_ms = 180000
 log_mark = "disconnect-fin"
 
@@ -255,7 +257,7 @@ expect_status = 200
 
 [[step]]
 name = "long native request holds the lease"
-openai = { method = "POST", path = "/v1/chat/completions", body = { model = "native-qwen", max_tokens = "${MESH_DEV_NATIVE_LONG_TOKENS}", messages = [{ role = "user", content = "Count from one to two thousand, one number per line." }] }, background = "warm-1" }
+openai = { method = "POST", path = "/v1/chat/completions", body = { model = "native-qwen", max_tokens = "${MESH_DEV_NATIVE_LONG_TOKENS}", temperature = 0, ignore_eos = true, messages = [{ role = "user", content = "Count from one to two thousand, one number per line." }] }, background = "warm-1" }
 timeout_ms = 240000
 
 [[step]]
