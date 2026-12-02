@@ -12,7 +12,7 @@ binary.
 # 1. In-process Rust unit, protocol, lifecycle, security, and declarative `plugin!` DSL tests (45 tests)
 nix develop --command cargo test --locked -- --test-threads 1
 
-# 2. The declarative TOML E2E suites live against a real `mesh-llm` (suites 01-05: 96 steps)
+# 2. The declarative TOML E2E suites live against a real `mesh-llm` (suites 01-05: 111 steps)
 nix develop --command just e2e-suites /path/to/mesh-llm
 
 # 3. exclusive_gpu suites 06-09: 06-08 need a small GGUF next to a native runtime and skip without it
@@ -27,25 +27,25 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
 |---|---|---|---|---|---|
 | 1 | Managed OpenAI inference endpoint (`endpoint:inference/openai_compatible`) | Yes | Yes (`inference::provider`) | **PASS** (exact-match `/v1/models` routing; ~15s health re-poll) | `suites/01`, `suites/04` |
 | 2 | Operations (`mesh-llm plugins call` + `/api/plugins/<name>/tools/<op>`) | Yes (`OperationRouter`) | Yes (`mcp::tool`) | **PASS** (`INVALID_PARAMS` maps to HTTP 400) | `suites/01`, `suites/02` |
-| 3 | Typed `config_schema` & `[plugin.settings]` strict validation | Yes (`config_schema`) | Yes (`config: [...]`) | **PASS** (requires bundled `plugin-manifest.json` in archive) | `suites/02` Steps 1–3 |
-| 4 | Stapled buffered HTTP routes (`/api/plugins/<name>/http/*`) | Yes (`http_get`/`http_post`) | Yes (`http::get`/`post`, **leaks MCP tools — Bug #1**) | **PASS** (`GET /ping`, `POST /echo`) | `suites/02` Steps 3–4, `tests/declarative_dsl.rs` |
-| 5 | Stapled streamed HTTP routes (`StreamMode::Http1` side stream) | Yes (`on_open_stream` + `.streamed_response()`) | **No** (no `on_open_stream`) | **PASS** (`GET /stream` SSE over Unix side stream) | `suites/02` Step 5 |
-| 6 | MCP Tools (`POST /mcp` Streamable HTTP `tools/list`, `tools/call`) | Yes | Yes | **PASS** (qualified as `<plugin>.<tool>`) | `suites/02` Steps 6–7 |
-| 7 | MCP Exact Resources (`resources/list`, `resources/read`) | Yes (`ResourceRouter`) | Yes (`mcp::resource`) | **PASS** (`mesh-dev://status`, `mesh-dev://models`) | `suites/02` Steps 8–9 |
-| 8 | MCP Resource Templates (`resources/templates/list`, prefix read) | Yes (`add_prefix_template`) | Yes (`mcp::resource_template`) | **PASS** (`mesh-dev://inspect/{source}`) | `suites/02` Steps 10–11 |
-| 9 | MCP Prompts (`prompts/list`, `prompts/get`) | Yes (`PromptRouter`) | Partial (`mcp::prompt` **missing `.argument()` — Gap #5**) | **PASS** (`mesh-dev.diagnose_model`) | `suites/02` Steps 12–13 |
-| 10 | MCP Argument Completions (`completion/complete`) | Yes (`CompletionRouter`) | Yes (`mcp::completion`) | **PASS** (`ref/prompt` prefix filtering) | `suites/02` Step 14 |
-| 11 | MCP SEP-2663 Tasks (`tasks/get`, `tasks/update`, `tasks/cancel`) | Yes (`TaskRouter` + `TaskStore`) | **No** | **PASS** (requires client `io.modelcontextprotocol/tasks` extension) | `suites/02` Steps 15–21 |
-| 12 | Virtual Models (`dev/virtual-echo`) + nested `PluginContext::infer` | Yes (`VirtualModelRouter`) | **No** | **PASS** (non-streaming & SSE streaming) | `suites/02` Steps 22–23 |
-| 13 | `plugin_status.v1` (`/api/status` -> `plugins.<name>`) | Yes (`publish_status` / `withdraw_status`) | **No** | **PASS** (`state = "ready"`, custom JSON `data`, withdraw) | `suites/02` Steps 24–26 |
-| 14 | `plugin_keys.v1` (`announce_plugin_key` -> `/api/plugin-keys`) | Yes (`PluginContext`) | Partial (`on_initialized` only) | **PASS** (announce, list, withdraw via empty key) | `suites/02` Steps 27–29 |
-| 15 | `peer_blocks.v1` (`allow_peer_blocks = true`) | Yes (`request_peer_block`) | Partial (`PluginContext` only) | **PASS** (block 7d + unblock) | `suites/02` Steps 30–31 |
-| 16 | `local_channels.v1` + `mesh_event_*` subscriptions | Yes (`on_channel_message`, `on_mesh_event`) | Yes (`mesh: [...]`, `events: [...]`) | **PASS** (`send_channel` on `mesh-dev/bus`) | `suites/02` Step 32, `tests/declarative_dsl.rs` |
-| 17 | `openai_exchange.v1` (admission, response headers, `sha256-v1` wire side streams) | Yes (`with_openai_exchange_handler` + `on_open_stream`) | **No** | **PASS** (header injection, HTTP 403 deny, `sha256-v1` receipts verified) | `suites/01`, `suites/02` Steps 33–38 |
+| 3 | Typed `config_schema` & `[plugin.settings]` strict validation | Yes (`config_schema`) | Yes (`config: [...]`) | **PASS** (requires bundled `plugin-manifest.json` in archive) | `suites/02` Steps 1–2 |
+| 4 | Stapled buffered HTTP routes (`/api/plugins/<name>/http/*`) | Yes (`http_get`/`http_post`) | Yes (`http::get`/`post`, **leaks MCP tools — Bug #1**) | **PASS** (`GET /ping`, `POST /echo`) | `suites/02` Steps 5–6, `tests/declarative_dsl.rs` |
+| 5 | Stapled streamed HTTP routes (`StreamMode::Http1` side stream) | Yes (`on_open_stream` + `.streamed_response()`) | **No** (no `on_open_stream`) | **PASS** (`GET /stream` SSE over Unix side stream) | `suites/02` Step 7 |
+| 6 | MCP Tools (`POST /mcp` Streamable HTTP `tools/list`, `tools/call`) | Yes | Yes | **PASS** (qualified as `<plugin>.<tool>`) | `suites/02` Steps 8–9 |
+| 7 | MCP Exact Resources (`resources/list`, `resources/read`) | Yes (`ResourceRouter`) | Yes (`mcp::resource`) | **PASS** (`mesh-dev://status`, `mesh-dev://models`) | `suites/02` Steps 10–11 |
+| 8 | MCP Resource Templates (`resources/templates/list`, prefix read) | Yes (`add_prefix_template`) | Yes (`mcp::resource_template`) | **PASS** (`mesh-dev://inspect/{source}`) | `suites/02` Steps 12–13 |
+| 9 | MCP Prompts (`prompts/list`, `prompts/get`) | Yes (`PromptRouter`) | Partial (`mcp::prompt` **missing `.argument()` — Gap #5**) | **PASS** (`mesh-dev.diagnose_model`) | `suites/02` Steps 14–15 |
+| 10 | MCP Argument Completions (`completion/complete`) | Yes (`CompletionRouter`) | Yes (`mcp::completion`) | **PASS** (`ref/prompt` prefix filtering) | `suites/02` Step 16 |
+| 11 | MCP SEP-2663 Tasks (`tasks/get`, `tasks/update`, `tasks/cancel`) | Yes (`TaskRouter` + `TaskStore`) | **No** | **PASS** (requires client `io.modelcontextprotocol/tasks` extension) | `suites/02` Steps 17–23 |
+| 12 | Virtual Models (`dev/virtual-echo`) + nested `PluginContext::infer` | Yes (`VirtualModelRouter`) | **No** | **PASS** (non-streaming & SSE streaming) | `suites/02` Steps 24–25 |
+| 13 | `plugin_status.v1` (`/api/status` -> `plugins.<name>`) | Yes (`publish_status` / `withdraw_status`) | **No** | **PASS** (`state = "ready"`, custom JSON `data`, withdraw) | `suites/02` Steps 26–28 |
+| 14 | `plugin_keys.v1` (`announce_plugin_key` -> `/api/plugin-keys`) | Yes (`PluginContext`) | Partial (`on_initialized` only) | **PASS** (announce, list, withdraw via empty key) | `suites/02` Steps 29–31 |
+| 15 | `peer_blocks.v1` (`allow_peer_blocks = true`) | Yes (`request_peer_block`) | Partial (`PluginContext` only) | **PASS** (block 7d + unblock) | `suites/02` Steps 32–33 |
+| 16 | `local_channels.v1` + `mesh_event_*` subscriptions | Yes (`on_channel_message`, `on_mesh_event`) | Yes (`mesh: [...]`, `events: [...]`) | **PASS** (`send_channel` on `mesh-dev/bus`) | `suites/02` Step 34, `tests/declarative_dsl.rs` |
+| 17 | `openai_exchange.v1` (admission, response headers, `sha256-v1` wire side streams) | Yes (`with_openai_exchange_handler` + `on_open_stream`) | **No** | **PASS** (header injection, HTTP 403 deny, `sha256-v1` receipts verified) | `suites/01`, `suites/02` Steps 35–40 |
 | 18 | `request_transform.v1` (host-private pre-inference transform) | Yes (`with_request_transform`) | **No** | **PASS** (`unchanged`, `tag_system`, `reject`, `corrupt_model` rejected) | `suites/03` (10/10 steps) |
-| 19 | `local_inference_observation.v1` (`allow_inference_observation = true`) | Yes (`subscribe_inference_observation`) | **No** | **PARTIAL / GAP (Bug #3)** — subscribes cleanly, 0 events for plugin endpoints | `suites/01` Steps 16–17 |
-| 20 | Host supervision, health checks, startup grace & crash restart | Yes (`with_health`, `STARTUP_DISABLED_ERROR_CODE`) | Partial (no `on_initialize`) | **PASS** (`--startup-delay-secs`, `inject_crash` restart recovery) | `suites/02` Steps 39–40, `suites/04` |
-| 21 | `web_ui` static bundle & slots (`overview`, `diagnostics` config section) | Yes (`web_ui(...)`) | Yes (`web_ui: [...]`) | Added (`web-ui/register-mesh-plugin-ui.js` bundle + manifest + archive) | `suites/02` Step 3, `tests/declarative_dsl.rs` |
+| 19 | `local_inference_observation.v1` (`allow_inference_observation = true`) | Yes (`subscribe_inference_observation`) | **No** | **PARTIAL / GAP (Bug #3)** — subscribes cleanly, 0 events for plugin endpoints | `suites/01` Steps 24–25 |
+| 20 | Host supervision, health checks, startup grace & crash restart | Yes (`with_health`, `STARTUP_DISABLED_ERROR_CODE`) | Partial (no `on_initialize`) | **PASS** (`--startup-delay-secs`, `inject_crash` restart recovery) | `suites/02` Steps 41–42, `suites/04` |
+| 21 | `web_ui` static bundle & slots (`overview`, `diagnostics` config section) | Yes (`web_ui(...)`) | Yes (`web_ui: [...]`) | Added (`web-ui/register-mesh-plugin-ui.js` bundle + manifest + archive) | `suites/02` Steps 3–4, `tests/declarative_dsl.rs` |
 | 22 | `model_assets.v1` host-managed `[[models]]` (`PrepareModelAssetsRequest`) | Yes (`models::ASSET_CAPABILITY`) | No | **PASS** (`local_dir` + `options.alias`) | `suites/10-model-assets.toml` |
 | 23 | `peer_evidence_verifier` (`--enable-peer-evidence-verifier`, `verify_peer_evidence`) | Yes (`peer_evidence_verifier`) | No | Added (`mesh-dev.evidence.v1`, opt-in) | `src/mesh_adapter/mod.rs` unit test |
 
@@ -87,7 +87,7 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
   Unknown paths on the OpenAI ingress listener should be rejected with `404 Not Found` before
   auto-routing runs.
 - **Upstream**: `tracking: Mesh-LLM/mesh-llm#3186`, `upstream: Mesh-LLM/mesh-llm#3197` (**Fixed** in `107e1e060`)
-- **Reproducer**: `suites/01-core-inference-and-inspector.toml` Step 18 (`XFAIL`).
+- **Reproducer**: `suites/01-core-inference-and-inspector.toml` Step 26 (`unknown /api/... POST on OpenAI ingress returns 404 (#3197)`, now asserting `404` directly; requires `mesh-llm` commit `107e1e060` / `#3197` or newer).
 
 ### Bug #3 — `local_inference_observation.v1` does not observe plugin-hosted inference endpoints
 
@@ -100,7 +100,7 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
   `0` execution events and `ready_models = []` even while `openai_exchange.v1` observes every
   request.
 - **Upstream**: `tracking: Mesh-LLM/mesh-llm#3187`, `upstream: Mesh-LLM/mesh-llm#3209`
-- **Reproducer**: `suites/01-core-inference-and-inspector.toml` Steps 16–17 (`XFAIL`).
+- **Reproducer**: `suites/01-core-inference-and-inspector.toml` Steps 24–25 (Step 25 `XFAIL`).
 
 ### Bug #4 — `PluginRuntime::handle_initialize` returns `-32600` (`INVALID_REQUEST`) for missing host capabilities before checking `host_protocol_version`, causing supervisor restart loops
 
@@ -158,7 +158,7 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
 ### `exclusive_gpu` handoff for on-demand native models
 
 - **Upstream**: `tracking: Mesh-LLM/mesh-llm#3174`, `upstream: Mesh-LLM/mesh-llm#3195`
-- **Suites**: `06-exclusive-gpu-handoff` (52 steps), `07-exclusive-gpu-opt-out` (3),
+- **Suites**: `06-exclusive-gpu-handoff` (53 steps), `07-exclusive-gpu-opt-out` (3),
   `08-exclusive-gpu-edges` (22), `09-exclusive-gpu-no-native` (4)
 - **Covers**: unload before the plugin runs, pinned models kept, native requests waiting and
   reloading, plugin requests serializing behind the handoff (and not serializing without on-demand
@@ -223,14 +223,18 @@ support for:
 - **`/api/status` plugin snapshots key**: Although the Rust struct field in
   `mesh/crates/mesh-llm-host-runtime/src/api/status.rs:400` is named `plugin_status`, it carries
   `#[serde(rename = "plugins")]`, so `GET /api/status` correctly serves snapshots under
-  `plugins.<name>` matching `proto/plugin.proto:713`. Verified live in Suite 02 Step 25.
-- **Header stripping on OpenAI proxy**: `mesh-llm` strips `Authorization`, `Cookie`, `X-Api-Key`,
-  `X-Owner-*`, and `X-Mesh-Control-*` headers before forwarding to local plugin inference endpoints
-  (verified live in Suite 01 Step 2 and Suite 05 Step 4).
+  `plugins.<name>` matching `proto/plugin.proto:713`. Verified live in Suite 02 Step 27.
+- **Ingress credential header stripping on OpenAI proxy**: `mesh-llm` strips
+  `INGRESS_CREDENTIAL_HEADERS` (`Authorization`, `Proxy-Authorization`, `X-Api-Key`, `Api-Key`)
+  before forwarding to plugin inference endpoints — verified by absence of those lowercase header
+  keys in `dev/echo`'s `headers` map in Suite 01 Step 2 and Suite 05 Step 4 (because `dev/echo`
+  keeps received sensitive header keys with value `"<redacted>"`, so key absence proves host
+  stripping). Non-credential headers such as `Cookie`, `X-Owner-*`, and `X-Mesh-Control-*` are
+  redacted by `dev/echo` itself rather than stripped by the external-endpoint proxy.
 - **Admission deny message redaction**: When an `openai_exchange.v1` hook denies a request,
   `mesh-llm` returns HTTP `403` with a fixed host-owned message
   (`"OpenAI plugin admission rejected the exchange"`, `code: "permission_denied"`) rather than
-  reflecting untrusted plugin text to clients (verified live in Suite 02 Step 36 and Suite 05 Step 18).
+  reflecting untrusted plugin text to clients (verified live in Suite 02 Step 38 and Suite 05 Step 18).
 - **Host Hugging Face cache inheritance (`HF_HUB_CACHE` / `HF_XET_CACHE`)**: `mesh-llm` resolves
   writable Hub and Xet cache directories at startup (`main.rs` ->
   `prepare_download_directories().apply_to_process_environment()`) and writes `HF_HUB_CACHE` and
@@ -265,7 +269,7 @@ Verified live against real `mesh-llm 0.80.0`:
 - `allow_inference_observation = false` denies the host observation feed (`status = "not_granted"`).
 - `allow_peer_blocks = false` rejects `peer_block` operations (`4xx/5xx`).
 - `env_probe` never leaks `MESH_LLM_JOIN_TOKEN`, `OPENAI_API_KEY`, `AWS_SECRET_ACCESS_KEY`, or `GITHUB_TOKEN`.
-- OpenAI proxy strips/redacts `Authorization`, `Cookie`, `X-Api-Key`, `X-Owner-Token`, and `X-Mesh-Control-Admin` while forwarding benign `X-Mesh-Dev-Nonce`.
+- OpenAI proxy strips `Authorization`, `Proxy-Authorization`, `X-Api-Key`, and `Api-Key` before plugin inference (verified by header-key absence in `dev/echo`), and `dev/echo` redacts `Cookie`, `X-Owner-Token`, and `X-Mesh-Control-Admin` while forwarding benign `X-Mesh-Dev-Nonce`.
 - `openai_exchange.v1` blocks spoofed `Set-Cookie`, cross-plugin `x-plugin-<other>-*`, un-granted `x-plugin-<self>-*`, and CRLF-injected header values while still allowing validly granted `x-plugin-6d6573682d646576-hook`.
 - Admission `Deny` returns HTTP `403 permission_denied` with a fixed host message and never reflects untrusted plugin reason strings.
 - `sha256-v1` wire-byte side streams authenticate with CSPRNG UUIDv4 tokens and verify end-to-end.

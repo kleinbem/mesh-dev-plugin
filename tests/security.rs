@@ -229,3 +229,90 @@ async fn public_mesh_is_refused_by_default_and_allowed_with_explicit_flag() -> R
     );
     Ok(())
 }
+
+#[test]
+fn declared_web_ui_assets_are_packaged_by_xtask_and_release_workflow() -> Result<()> {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_mesh-dev"))
+        .arg("manifest")
+        .output()
+        .context("run mesh-dev manifest")?;
+    assert!(
+        output.status.success(),
+        "mesh-dev manifest failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&output.stdout).context("parse manifest JSON")?;
+    let web_ui = manifest
+        .get("web_ui")
+        .context("manifest missing web_ui section")?;
+
+    let mut bundles = BTreeMap::new();
+    for bundle in web_ui
+        .get("bundles")
+        .and_then(serde_json::Value::as_array)
+        .context("manifest web_ui missing bundles array")?
+    {
+        let id = bundle["id"].as_str().context("bundle missing id")?;
+        let root_path = bundle["root_path"]
+            .as_str()
+            .context("bundle missing root_path")?
+            .trim_matches('/');
+        bundles.insert(id, root_path);
+    }
+
+    let mut assets = BTreeSet::new();
+    for section in ["pages", "config_sections"] {
+        if let Some(entries) = web_ui.get(section).and_then(serde_json::Value::as_array) {
+            for entry in entries {
+                let bundle_id = entry["bundle_id"]
+                    .as_str()
+                    .with_context(|| format!("{section} entry missing bundle_id"))?;
+                let script = entry["entry_script"]
+                    .as_str()
+                    .with_context(|| format!("{section} entry missing entry_script"))?
+                    .trim_start_matches('/');
+                let bundle_root = bundles
+                    .get(bundle_id)
+                    .with_context(|| format!("unknown web_ui bundle_id '{bundle_id}'"))?;
+                assets.insert(format!("{bundle_root}/{script}"));
+            }
+        }
+    }
+    assert!(
+        !assets.is_empty(),
+        "manifest must declare at least one web_ui entry_script: {manifest}"
+    );
+
+    let xtask = std::fs::read_to_string(root.join("xtask/src/main.rs"))?;
+    let release = std::fs::read_to_string(root.join(".github/workflows/release.yml"))?;
+    let (unix_section, windows_section) = release
+        .split_once("Package and smoke-test Windows plugin archive")
+        .context("release.yml missing Windows packaging step")?;
+
+    for rel in &assets {
+        assert!(
+            root.join(rel).is_file(),
+            "declared web_ui asset missing on disk: {rel}"
+        );
+        assert!(
+            xtask.contains(rel.as_str()),
+            "xtask/src/main.rs must package declared web_ui asset: {rel}"
+        );
+        assert!(
+            unix_section.contains(&format!("cp {rel} "))
+                && unix_section.contains(&format!("test -f smoke-extract/mesh-dev/{rel}")),
+            "release.yml Unix job must package and smoke-check declared web_ui asset: {rel}"
+        );
+        let win_rel = rel.replace('/', "\\");
+        assert!(
+            windows_section.contains(&format!("Copy-Item {win_rel} "))
+                && windows_section.contains(&format!("smoke-extract\\mesh-dev\\{win_rel}")),
+            "release.yml Windows job must package and smoke-check declared web_ui asset: {win_rel}"
+        );
+    }
+    Ok(())
+}
