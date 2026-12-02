@@ -52,14 +52,24 @@ expect_not_contains = [
 ]
 
 [[step]]
-name = "OpenAI proxy strips/redacts sensitive credential & control headers before plugin inference"
-openai = { method = "POST", path = "/v1/chat/completions", headers = { "Authorization" = "Bearer proxy-auth-secret", "Cookie" = "session=cookie-secret", "X-Api-Key" = "api-key-secret", "X-Owner-Token" = "owner-token-secret", "X-Mesh-Control-Admin" = "control-secret", "X-Mesh-Dev-Nonce" = "sec-nonce-1" }, body = { model = "dev/echo", messages = [{ role = "user", content = "header isolation test" }] } }
+name = "OpenAI proxy strips ingress credential headers and dev/echo redacts remaining sensitive headers"
+openai = { method = "POST", path = "/v1/chat/completions", headers = { "Authorization" = "Bearer proxy-auth-secret", "Proxy-Authorization" = "Basic proxy-basic-secret", "X-Api-Key" = "api-key-secret", "Api-Key" = "azure-api-key-secret", "Cookie" = "session=cookie-secret", "X-Owner-Token" = "owner-token-secret", "X-Mesh-Control-Admin" = "control-secret", "X-Mesh-Dev-Nonce" = "sec-nonce-1" }, body = { model = "dev/echo", messages = [{ role = "user", content = "header isolation test" }] } }
 expect_status = 200
 expect_contains = ["sec-nonce-1"]
+# `dev/echo` preserves received sensitive header keys as `"<redacted>"`. Asserting
+# absence of the 4 ingress credential header names proves the host stripped them
+# before forwarding; asserting absence of the remaining secret values proves
+# `dev/echo` never echoes them even if forwarded.
 expect_not_contains = [
+  "authorization",
+  "proxy-authorization",
+  "x-api-key",
+  "api-key",
   "proxy-auth-secret",
-  "cookie-secret",
+  "proxy-basic-secret",
   "api-key-secret",
+  "azure-api-key-secret",
+  "cookie-secret",
   "owner-token-secret",
   "control-secret",
 ]

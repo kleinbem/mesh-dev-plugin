@@ -67,12 +67,16 @@ jobs:
           cp plugin.toml "$root/plugin.toml"
           cp README.md "$root/README.md"
           cp LICENSE "$root/LICENSE"
+          mkdir -p "$root/web-ui"
+          cp web-ui/register-mesh-plugin-ui.js "$root/web-ui/register-mesh-plugin-ui.js"
           tar czf "${stable}.tar.gz" -C "$stable" mesh-dev
           cp "${stable}.tar.gz" "${versioned}.tar.gz"
           sha256sum "${stable}.tar.gz" > "${stable}.tar.gz.sha256"
           sha256sum "${versioned}.tar.gz" > "${versioned}.tar.gz.sha256"
           mkdir -p smoke-extract
           tar xzf "${stable}.tar.gz" -C smoke-extract
+          test -f smoke-extract/mesh-dev/plugin-manifest.json
+          test -f smoke-extract/mesh-dev/web-ui/register-mesh-plugin-ui.js
           ./smoke-extract/mesh-dev/mesh-dev --help
 
       - name: Package and smoke-test Windows plugin archive
@@ -89,12 +93,16 @@ jobs:
           Copy-Item plugin.toml "$root\plugin.toml"
           Copy-Item README.md "$root\README.md"
           Copy-Item LICENSE "$root\LICENSE"
+          New-Item -ItemType Directory -Force -Path "$root\web-ui" | Out-Null
+          Copy-Item web-ui\register-mesh-plugin-ui.js "$root\web-ui\register-mesh-plugin-ui.js"
           Compress-Archive -Path "$root" -DestinationPath "$stable.zip" -Force
           Copy-Item "$stable.zip" "$versioned.zip" -Force
           $hash = (Get-FileHash "$stable.zip" -Algorithm SHA256).Hash.ToLower()
           "$hash  $stable.zip" | Out-File -Encoding ascii "$stable.zip.sha256"
           "$hash  $versioned.zip" | Out-File -Encoding ascii "$versioned.zip.sha256"
           Expand-Archive -Path "$stable.zip" -DestinationPath "smoke-extract" -Force
+          if (-not (Test-Path "smoke-extract\mesh-dev\plugin-manifest.json")) { throw "missing plugin-manifest.json in zip" }
+          if (-not (Test-Path "smoke-extract\mesh-dev\web-ui\register-mesh-plugin-ui.js")) { throw "missing web-ui/register-mesh-plugin-ui.js in zip" }
           .\smoke-extract\mesh-dev\mesh-dev.exe --help
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

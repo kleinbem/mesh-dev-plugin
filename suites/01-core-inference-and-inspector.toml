@@ -45,10 +45,12 @@ expect_contains = [
 ]
 
 [[step]]
-name = "dev/echo non-streaming echoes prompt and does not leak Authorization"
+name = "dev/echo non-streaming echoes prompt and host strips Authorization before forwarding"
 openai = { method = "POST", path = "/v1/chat/completions", headers = { "X-Mesh-Dev-Nonce" = "suite-01-nonce", "Authorization" = "Bearer secret-auth-value" }, body = { model = "dev/echo", messages = [{ role = "user", content = "hello from declarative suite 01" }] } }
 expect_status = 200
-expect_not_contains = ["secret-auth-value"]
+# `dev/echo` preserves received sensitive header keys with value "<redacted>", so
+# absence of the "authorization" key (and "<redacted>") proves the host stripped it.
+expect_not_contains = ["secret-auth-value", "authorization", "<redacted>"]
 expect_json = { "choices.0.message.content|json.model" = "dev/echo", "choices.0.message.content|json.prompt" = "hello from declarative suite 01", "choices.0.message.content|json.headers.x-mesh-dev-nonce" = "suite-01-nonce" }
 save_json = { instance_id = "choices.0.message.content|json.plugin_instance_id" }
 
