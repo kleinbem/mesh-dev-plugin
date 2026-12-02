@@ -17,8 +17,8 @@ use super::assert::{
 };
 use super::process::{
     TempDirGuard, allocate_free_port, build_local_archive, create_temp_home, fetch_invite_token,
-    keep_log, owner_control_token_path, render_mesh_config, stop_node, tail_file,
-    wait_console_ready, wait_for_model,
+    keep_log, native_runtime_cache_dir, owner_control_token_path, render_mesh_config, stop_node,
+    tail_file, wait_console_ready, wait_for_model,
 };
 use super::spec::{
     HttpCallSpec, HttpResponse, MeshSuiteConfig, NodeEndpoint, NodeSpec, RunCtx, StepFailureError,
@@ -226,6 +226,12 @@ pub(super) async fn run_single_suite(
                 cmd.env_remove(key);
             }
         }
+        // Before node_env, so a suite can still point the node elsewhere.
+        if let Some(dir) =
+            native_runtime_cache_dir(|key| std::env::var(key).ok(), dirs::cache_dir())
+        {
+            cmd.env("MESH_LLM_NATIVE_RUNTIME_CACHE_DIR", dir);
+        }
         let child = cmd
             .envs(&node.plugin_env)
             .envs(&node.node_env)
@@ -241,20 +247,22 @@ pub(super) async fn run_single_suite(
             .with_context(|| format!("spawn {} for node '{}'", opts.mesh_llm_bin, node.name))?;
         children.push(child);
 
-        if let Err(err) = wait_console_ready(console_port, !node.skip_mesh_dev, ready_limit).await {
-            for c in &mut children {
-                stop_node(c).await;
-            }
-            return Err(err);
+        let mut ready = wait_console_ready(console_port, !node.skip_mesh_dev, ready_limit).await;
+        if ready.is_ok() && !node.skip_mesh_dev && !node.skip_initial_model_wait {
+            ready = wait_for_model(port, "dev/echo", ready_limit).await;
         }
-        if !node.skip_mesh_dev
-            && !node.skip_initial_model_wait
-            && let Err(err) = wait_for_model(port, "dev/echo", ready_limit).await
-        {
+        if let Err(err) = ready {
             for c in &mut children {
                 stop_node(c).await;
             }
-            return Err(err);
+            if let Some(dir) = &opts.keep_logs {
+                keep_log(dir, &spec.name, &stderr_log);
+            }
+            let tail = tail_file(&stderr_log, 40);
+            return Err(err.context(format!(
+                "node '{}' did not start\n--- mesh-llm stderr tail ---\n{tail}",
+                node.name
+            )));
         }
 
         if !spec.mesh.nodes.is_empty()

@@ -189,6 +189,27 @@ pub(super) fn render_mesh_config(cfg: &MeshSuiteConfig, command: Option<&str>) -
     toml::to_string_pretty(&root).context("serialize generated mesh-llm config.toml")
 }
 
+/// Native runtime cache the node should use. The node runs with a temp `HOME` and
+/// `XDG_CACHE_HOME`, so it would never see a runtime installed by `mesh-llm runtime install`.
+/// An explicit `MESH_LLM_NATIVE_RUNTIME_CACHE_DIR` wins, then the invoking user's default
+/// `<cache>/skippy/native-runtimes`. `None` when `SKIPPY_NATIVE_RUNTIME_CACHE_DIR` is set:
+/// that one is inherited as is.
+pub(super) fn native_runtime_cache_dir(
+    env: impl Fn(&str) -> Option<String>,
+    user_cache_dir: Option<PathBuf>,
+) -> Option<PathBuf> {
+    let set = |key: &str| env(key).filter(|v| !v.is_empty());
+    if set("SKIPPY_NATIVE_RUNTIME_CACHE_DIR").is_some() {
+        return None;
+    }
+    if let Some(dir) = set("MESH_LLM_NATIVE_RUNTIME_CACHE_DIR") {
+        return Some(PathBuf::from(dir));
+    }
+    user_cache_dir
+        .map(|cache| cache.join("skippy").join("native-runtimes"))
+        .filter(|dir| dir.is_dir())
+}
+
 pub(super) fn keep_log(dir: &Path, suite_name: &str, log: &Path) {
     let safe: String = suite_name
         .chars()

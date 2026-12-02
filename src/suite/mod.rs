@@ -229,4 +229,53 @@ sleep_ms = 1
         assert_eq!(spec.mesh.nodes[1].join_node.as_deref(), Some("local"));
         assert_eq!(spec.steps[1].node.as_deref(), Some("peer"));
     }
+
+    #[test]
+    fn native_runtime_cache_dir_prefers_explicit_then_user_default() {
+        use super::process::native_runtime_cache_dir;
+        let tmp = std::env::temp_dir().join(format!("mesh-dev-rt-{}", std::process::id()));
+        let installed = tmp.join("skippy").join("native-runtimes");
+        std::fs::create_dir_all(&installed).unwrap();
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |key: &str| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .map(|(_, v)| (*v).to_string())
+            }
+        };
+
+        let explicit = native_runtime_cache_dir(
+            env(&[("MESH_LLM_NATIVE_RUNTIME_CACHE_DIR", "/rt")]),
+            Some(tmp.clone()),
+        );
+        assert_eq!(explicit.as_deref(), Some(Path::new("/rt")));
+        // The user's own install is found when nothing is set.
+        assert_eq!(
+            native_runtime_cache_dir(env(&[]), Some(tmp.clone())),
+            Some(installed.clone())
+        );
+        // An empty value counts as unset.
+        assert_eq!(
+            native_runtime_cache_dir(
+                env(&[("MESH_LLM_NATIVE_RUNTIME_CACHE_DIR", "")]),
+                Some(tmp.clone())
+            ),
+            Some(installed)
+        );
+        // SKIPPY_* is inherited unchanged, so nothing is added on top.
+        assert_eq!(
+            native_runtime_cache_dir(
+                env(&[("SKIPPY_NATIVE_RUNTIME_CACHE_DIR", "/s")]),
+                Some(tmp.clone())
+            ),
+            None
+        );
+        // No install at the default location: leave mesh-llm's own default alone.
+        assert_eq!(
+            native_runtime_cache_dir(env(&[]), Some(tmp.join("missing"))),
+            None
+        );
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
 }
