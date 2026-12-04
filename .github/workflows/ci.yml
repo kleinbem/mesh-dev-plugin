@@ -1,0 +1,126 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "0 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Verify Cargo.toml and plugin.toml versions match
+        run: cargo xtask check-versions
+
+      - name: Enforce max 2,000 LoC per source file
+        run: cargo xtask check-loc
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Unit, HTTP, protocol, and lifecycle tests
+        run: cargo test --locked --workspace -- --test-threads 1
+
+      - name: Build release archive and smoke-test binary
+        run: |
+          cargo xtask archive
+          mkdir -p smoke-extract
+          tar xzf target/dist/mesh-dev-x86_64-unknown-linux-gnu.tar.gz -C smoke-extract
+          ./smoke-extract/mesh-dev/mesh-dev --help
+          grep -q '"config_schema"' smoke-extract/mesh-dev/plugin-manifest.json
+          grep -q '"openai_exchange_hook"' smoke-extract/mesh-dev/plugin-manifest.json
+          ./smoke-extract/mesh-dev/mesh-dev mem-probe --gpu-probe off | grep -q '"mem_available_kb"'
+
+  nix-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3.24.3
+
+      - name: Check flake formatting and evaluate devShells
+        run: |
+          nix fmt -- --ci
+          for attr in \
+            devShells.x86_64-linux.default.drvPath \
+            devShells.aarch64-linux.default.drvPath \
+            devShells.aarch64-darwin.default.drvPath; do
+            nix eval ".#${attr}" --raw
+            echo ""
+          done
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cargo-audit and cargo-deny
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-audit,cargo-deny
+
+      - name: Audit Cargo.lock (RUSTSEC)
+        run: cargo audit
+
+      - name: Check licenses, bans, advisories, and sources (cargo-deny)
+        run: cargo deny --locked check
+
+  binary-size:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - name: Build release binary and check size, cold-start, and idle RSS budgets
+        run: cargo xtask check-binary-budget
+
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: llvm-tools-preview
+
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-llvm-cov
+
+      - name: Workspace & per-module coverage ratchet (total >= 42.0%, core runtime >= 71.0%)
+        run: |
+          set -o pipefail
+          {
+            echo "### Rust Coverage (\`mesh-dev\` + \`xtask\`)"
+            echo '```'
+            CARGO_TERM_COLOR=never cargo llvm-cov --locked --workspace --summary-only --show-missing-lines --fail-under-lines 42.0 -- --test-threads 1 | tee /tmp/cov.txt /dev/stderr
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cargo xtask check-coverage /tmp/cov.txt
