@@ -7,7 +7,7 @@ exclusive_gpu = true
 [[step]]
 name = "partial-gpu dev model completes non-streaming"
 expect_status = 200
-expect_contains = ["partial_gpu_complete", "\"gpu_active_during_tail\":false"]
+expect_json = { "choices.0.message.content|json.phase" = "partial_gpu_complete", "choices.0.message.content|json.gpu_active_during_tail" = false }
 [step.openai]
 method = "POST"
 path = "/v1/chat/completions"

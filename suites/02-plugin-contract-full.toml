@@ -183,7 +183,7 @@ expect_contains = ["dev/virtual-echo", "nested virtual test"]
 name = "virtual model dev/virtual-echo streaming emits SSE and [DONE]"
 openai = { method = "POST", path = "/v1/chat/completions", body = { model = "dev/virtual-echo", stream = true, messages = [{ role = "user", content = "nested virtual stream" }] } }
 expect_status = 200
-expect_contains = ["data:", "[DONE]"]
+expect_contains = ["data:", "nested virtual stream", "[DONE]"]
 
 [[step]]
 name = "plugin_status.v1 publish_status appears under /api/status plugins.mesh-dev"

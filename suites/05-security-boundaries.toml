@@ -30,6 +30,7 @@ max_in_flight = 32
 [[step]]
 name = "allow_inference_observation = false denies host observation feed"
 op = "stats"
+poll = true
 expect_status = 200
 expect_json = { "inspector.observation.status" = "not_granted" }
 
@@ -38,6 +39,7 @@ name = "allow_peer_blocks = false rejects peer_block operation"
 op = "peer_block"
 input = { action = "block", peer_id = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", length = "seven_days" }
 expect_status_range = [400, 599]
+expect_contains = ["peer_blocks"]
 
 [[step]]
 name = "env_probe never leaks join tokens, API keys, AWS secrets, or GitHub tokens"
