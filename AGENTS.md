@@ -25,7 +25,7 @@ Zero-GPU developer and test plugin for [Mesh-LLM](https://github.com/Mesh-LLM/me
 
 ## Common Commands
 
-- `cargo xtask preflight` — version sync, LoC check, Rust/Nix formatting, and workaround link check.
+- `cargo xtask preflight` — version sync, LoC check, Rust/Nix formatting, and workaround link check (runs `nix-check-workarounds` when on `PATH`; prints a note and continues when absent).
 - `cargo xtask test-rust` — workspace `clippy -D warnings` + unit/protocol/lifecycle/security tests at idle priority.
 - `cargo xtask archive [target]` — build release binary + `plugin-manifest.json` + `.tar.gz` + `.sha256`.
 - `just check` / `just e2e-suites /path/to/mesh-llm` — thin wrappers over `cargo xtask` and `test-suite`.
