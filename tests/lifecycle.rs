@@ -319,11 +319,20 @@ async fn observation_feed_exchange_hook_and_publish_status_flow_end_to_end() -> 
     timeout(Duration::from_secs(5), http.read_to_end(&mut http_buf)).await??;
     assert!(String::from_utf8_lossy(&http_buf).starts_with("HTTP/1.1 200"));
 
-    // Allow observation batch task a moment to apply.
-    sleep(Duration::from_millis(50)).await;
-
-    // 5. Inspect all 3 layers via `inspect_recent` and `stats`.
-    let recent = call_op(ipc, 12, "inspect_recent", json!({"source": "all"})).await?;
+    // Poll until observation batch task applies execution 99.
+    let mut recent = json!({});
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        recent = call_op(ipc, 12, "inspect_recent", json!({"source": "all"})).await?;
+        let obs = recent["observation"]["recent_finished"].as_array();
+        if obs.is_some_and(|arr| arr.iter().any(|e| e["execution_id"] == 99)) {
+            break;
+        }
+        if Instant::now() >= deadline {
+            bail!("timed out waiting for execution 99 in recent_finished: {recent}");
+        }
+        sleep(Duration::from_millis(20)).await;
+    }
     assert_eq!(recent["http"].as_array().unwrap().len(), 1);
     assert_eq!(
         recent["observation"]["recent_finished"]
@@ -362,10 +371,16 @@ async fn observation_feed_exchange_hook_and_publish_status_flow_end_to_end() -> 
     )
     .await?;
     let pub_req = timeout(Duration::from_secs(5), read_envelope(ipc)).await??;
-    assert!(matches!(
-        pub_req.payload,
-        Some(proto::envelope::Payload::PublishPluginStatusRequest(_))
-    ));
+    let Some(proto::envelope::Payload::PublishPluginStatusRequest(pub_status)) = pub_req.payload
+    else {
+        bail!(
+            "expected PublishPluginStatusRequest, got {:?}",
+            pub_req.payload
+        );
+    };
+    let pub_payload: serde_json::Value = serde_json::from_str(&pub_status.data_json)?;
+    assert_eq!(pub_payload["healthy"], true);
+    assert_eq!(pub_status.fresh_for_ms, 5000);
     send_env(
         ipc,
         pub_req.request_id,
@@ -390,6 +405,13 @@ async fn observation_feed_exchange_hook_and_publish_status_flow_end_to_end() -> 
         stats_after["inspector"]["exchange"]["distinct_exchanges"],
         0
     );
+    let recent_after = call_op(ipc, 17, "inspect_recent", json!({"source": "all"})).await?;
+    assert!(
+        recent_after["observation"]["recent_finished"]
+            .as_array()
+            .is_some_and(|a| a.is_empty()),
+        "expected empty recent_finished after clear, got {recent_after}"
+    );
 
     drop(p.ipc.take());
     let _ = timeout(Duration::from_secs(5), p.child.wait()).await;
@@ -399,18 +421,37 @@ async fn observation_feed_exchange_hook_and_publish_status_flow_end_to_end() -> 
 #[tokio::test]
 async fn host_eof_during_slow_stream_exits_promptly() -> Result<()> {
     let mut p = start_plugin(&["--slow-sse-interval-ms", "500"], Vec::new()).await?;
-    let _req = post_http(
+    let mut req = post_http(
         p.port,
         "/v1/chat/completions",
         r#"{"model":"dev/slow-sse-1tps","messages":[{"role":"user","content":"long"}],"max_tokens":100,"stream":true}"#,
     )
     .await?;
-    sleep(Duration::from_millis(100)).await;
+    let mut head_buf = vec![0u8; 4096];
+    let mut read_text = String::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !read_text.contains("data:") {
+        let rem = deadline.saturating_duration_since(Instant::now());
+        if rem.is_zero() {
+            bail!("timed out waiting for SSE data event: {read_text}");
+        }
+        let n = timeout(rem, req.read(&mut head_buf)).await??;
+        if n == 0 {
+            bail!("unexpected EOF waiting for SSE data event: {read_text}");
+        }
+        read_text.push_str(&String::from_utf8_lossy(&head_buf[..n]));
+    }
+    assert!(read_text.starts_with("HTTP/1.1 200"), "got: {read_text}");
+    let _req = req;
 
     let t0 = Instant::now();
     drop(p.ipc.take());
-    let status = timeout(Duration::from_secs(5), p.child.wait()).await?;
-    assert!(status.is_ok());
+    let exit_status = timeout(Duration::from_secs(5), p.child.wait()).await??;
+    assert_eq!(
+        exit_status.code(),
+        Some(1),
+        "unexpected child exit after host EOF: {exit_status:?}"
+    );
     assert!(
         t0.elapsed() < Duration::from_secs(3),
         "plugin lingered {:.2}s after host EOF",
@@ -422,21 +463,44 @@ async fn host_eof_during_slow_stream_exits_promptly() -> Result<()> {
 #[tokio::test]
 async fn sigterm_during_slow_stream_exits_promptly() -> Result<()> {
     let mut p = start_plugin(&["--slow-sse-interval-ms", "500"], Vec::new()).await?;
-    let _req = post_http(
+    let mut req = post_http(
         p.port,
         "/v1/chat/completions",
         r#"{"model":"dev/slow-sse-1tps","messages":[{"role":"user","content":"long"}],"max_tokens":100,"stream":true}"#,
     )
     .await?;
-    sleep(Duration::from_millis(100)).await;
+    let mut head_buf = vec![0u8; 4096];
+    let mut read_text = String::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !read_text.contains("data:") {
+        let rem = deadline.saturating_duration_since(Instant::now());
+        if rem.is_zero() {
+            bail!("timed out waiting for SSE data event: {read_text}");
+        }
+        let n = timeout(rem, req.read(&mut head_buf)).await??;
+        if n == 0 {
+            bail!("unexpected EOF waiting for SSE data event: {read_text}");
+        }
+        read_text.push_str(&String::from_utf8_lossy(&head_buf[..n]));
+    }
+    assert!(read_text.starts_with("HTTP/1.1 200"), "got: {read_text}");
+    let _req = req;
 
     let pid = p.child.id().context("pid")?;
     let t0 = Instant::now();
-    std::process::Command::new("kill")
+    let kill_status = std::process::Command::new("kill")
         .args(["-TERM", &pid.to_string()])
         .status()?;
-    let status = timeout(Duration::from_secs(5), p.child.wait()).await?;
-    assert!(status.is_ok());
+    assert!(kill_status.success(), "kill -TERM failed: {kill_status}");
+    let exit_status = timeout(Duration::from_secs(5), p.child.wait()).await??;
+    assert!(
+        exit_status.success()
+            || matches!(
+                std::os::unix::process::ExitStatusExt::signal(&exit_status),
+                Some(15)
+            ),
+        "unexpected child exit after SIGTERM: {exit_status:?}"
+    );
     assert!(
         t0.elapsed() < Duration::from_secs(3),
         "plugin lingered {:.2}s after SIGTERM",

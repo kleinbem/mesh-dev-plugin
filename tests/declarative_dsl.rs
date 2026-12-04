@@ -368,8 +368,18 @@ async fn declarative_plugin_macro_exercises_all_arms_without_http_tool_leak() ->
     )
     .await?;
 
-    // Health check acts as a barrier after ordered notifications settle.
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    // Poll until both notification callbacks have been observed.
+    let cb_deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while mesh_events.load(Ordering::SeqCst) < 1 || channel_msgs.load(Ordering::SeqCst) < 1 {
+        if tokio::time::Instant::now() >= cb_deadline {
+            anyhow::bail!(
+                "timed out waiting for callbacks (mesh_events={}, channel_msgs={})",
+                mesh_events.load(Ordering::SeqCst),
+                channel_msgs.load(Ordering::SeqCst)
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     let health = exchange(
         &mut host,
         12,
@@ -397,7 +407,8 @@ async fn declarative_plugin_macro_exercises_all_arms_without_http_tool_leak() ->
         shut,
         proto::envelope::Payload::ShutdownResponse(_)
     ));
-    let _ = timeout(Duration::from_secs(3), runtime).await??;
+    let res = timeout(Duration::from_secs(3), runtime).await??;
+    res?;
     Ok(())
 }
 
@@ -433,6 +444,7 @@ async fn missing_local_channels_capability_returns_startup_disabled() -> Result<
     };
     assert_eq!(err.code, -32010);
     assert!(err.message.contains("local_channels.v1"), "{}", err.message);
-    let _ = timeout(Duration::from_secs(3), runtime).await??;
+    let res = timeout(Duration::from_secs(3), runtime).await??;
+    res?;
     Ok(())
 }

@@ -123,7 +123,7 @@ instance (temp `HOME`, non-conflicting ports, strict `mesh-llm config validate` 
 `plugin-manifest.json`):
 
 ```bash
-# Run all 5 suites (96 steps) against a real mesh-llm binary
+# Run all 12 suites against a real mesh-llm binary
 nix develop -c just e2e-suites /path/to/mesh-llm
 
 # Or run a specific suite directly (optionally installing a packaged release archive)
@@ -138,6 +138,13 @@ Suites in [`suites/`](suites/):
 - `03-request-transform.toml` — `request_transform.v1` (`unchanged`, `tag_system`, fail-closed `reject`, mutated-model rejection)
 - `04-startup-grace-and-backpressure.toml` — `--startup-delay-secs` loading transition and `--max-concurrency 1` synchronous `503` backpressure
 - `05-security-boundaries.toml` — least-privilege capability denial (`allow_inference_observation = false`, `allow_peer_blocks = false`), credential header stripping, `openai_exchange.v1` header spoofing / cross-plugin / CRLF defenses, admission error redaction, and secret env redaction
+- `06-exclusive-gpu-handoff.toml` — exclusive GPU acquisition and handoff lifecycle
+- `07-exclusive-gpu-opt-out.toml` — opt-out behavior for exclusive GPU mode
+- `08-exclusive-gpu-edges.toml` — edge cases and nested request handling under exclusive GPU mode
+- `09-exclusive-gpu-no-native.toml` — exclusive GPU behavior without native runtime
+- `10-model-assets.toml` — model asset provisioning and lookup
+- `12-alternation-and-faults.toml` — alternation and injected fault scenarios
+- `13-multinode-private-mesh.toml` — multi-node private mesh routing and inference
 
 ## Security Hardening
 
