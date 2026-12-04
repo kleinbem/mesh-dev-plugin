@@ -178,23 +178,114 @@ fn inline_test_lines(root: &Path, rel: &str) -> BTreeSet<usize> {
     let lines: Vec<&str> = src.lines().collect();
     let mut excluded = BTreeSet::new();
     let mut idx = 0usize;
+    let mut block_comment_depth = 0usize;
     while idx < lines.len() {
         if lines[idx].trim() == "#[cfg(test)]"
             && let Some(next) = lines.get(idx + 1)
         {
             let nt = next.trim_start();
             if nt.starts_with("mod ") || nt.starts_with("pub mod ") || nt.starts_with("pub(") {
+                if nt.trim_end().ends_with(';') && !nt.contains('{') {
+                    excluded.insert(idx + 1);
+                    excluded.insert(idx + 2);
+                    idx += 2;
+                    continue;
+                }
                 let mut depth = 0isize;
                 let mut opened = false;
+                let mut in_string = false;
+                let mut string_escaped = false;
+                let mut raw_hashes: Option<usize> = None;
                 for (j, line) in lines.iter().enumerate().skip(idx) {
                     excluded.insert(j + 1);
-                    for ch in line.chars() {
-                        if ch == '{' {
+                    let bytes = line.as_bytes();
+                    let mut k = 0;
+                    while k < bytes.len() {
+                        if block_comment_depth > 0 {
+                            if bytes[k] == b'/' && bytes.get(k + 1) == Some(&b'*') {
+                                block_comment_depth += 1;
+                                k += 2;
+                                continue;
+                            }
+                            if bytes[k] == b'*' && bytes.get(k + 1) == Some(&b'/') {
+                                block_comment_depth -= 1;
+                                k += 2;
+                                continue;
+                            }
+                            k += 1;
+                            continue;
+                        }
+                        if let Some(hashes) = raw_hashes {
+                            if bytes[k] == b'"'
+                                && bytes.len() >= k + 1 + hashes
+                                && bytes[k + 1..k + 1 + hashes].iter().all(|&b| b == b'#')
+                            {
+                                raw_hashes = None;
+                                k += 1 + hashes;
+                                continue;
+                            }
+                            k += 1;
+                            continue;
+                        }
+                        if in_string {
+                            if string_escaped {
+                                string_escaped = false;
+                            } else if bytes[k] == b'\\' {
+                                string_escaped = true;
+                            } else if bytes[k] == b'"' {
+                                in_string = false;
+                            }
+                            k += 1;
+                            continue;
+                        }
+                        if bytes[k] == b'/' && bytes.get(k + 1) == Some(&b'/') {
+                            break;
+                        }
+                        if bytes[k] == b'/' && bytes.get(k + 1) == Some(&b'*') {
+                            block_comment_depth += 1;
+                            k += 2;
+                            continue;
+                        }
+                        if bytes[k] == b'r' || (bytes[k] == b'b' && bytes.get(k + 1) == Some(&b'r'))
+                        {
+                            let start = if bytes[k] == b'b' { k + 2 } else { k + 1 };
+                            let mut h = 0usize;
+                            while bytes.get(start + h) == Some(&b'#') {
+                                h += 1;
+                            }
+                            if bytes.get(start + h) == Some(&b'"') {
+                                raw_hashes = Some(h);
+                                k = start + h + 1;
+                                continue;
+                            }
+                        }
+                        if bytes[k] == b'"' {
+                            in_string = true;
+                            string_escaped = false;
+                            k += 1;
+                            continue;
+                        }
+                        if bytes[k] == b'\'' {
+                            // Skip char literals like '{' or '\'', leaving lifetimes like 'a untouched.
+                            if bytes.get(k + 1) == Some(&b'\\')
+                                && let Some(&end) = bytes.get(k + 3)
+                                && end == b'\''
+                            {
+                                k += 4;
+                                continue;
+                            }
+                            if bytes.get(k + 2) == Some(&b'\'') {
+                                k += 3;
+                                continue;
+                            }
+                        }
+                        if bytes[k] == b'{' {
                             depth += 1;
                             opened = true;
-                        } else if ch == '}' {
+                        } else if bytes[k] == b'}' {
                             depth -= 1;
                         }
+                        k += 1;
                     }
                     if opened && depth <= 0 {
                         idx = j + 1;
@@ -344,6 +435,22 @@ pub fn cmd_coverage_live(root: &Path, raw_args: &[String]) -> Result<(), String>
         "main:refs/upstream-main",
         "--depth=300",
     ]))?;
+    let dirty_rs = git_output(
+        &mesh_dir,
+        &[
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+            "--",
+            "*.rs",
+        ],
+    )?;
+    if !dirty_rs.trim().is_empty() {
+        return Err(
+            "mesh_dir has uncommitted *.rs changes; commit or stash them so diff and coverage match"
+                .to_string(),
+        );
+    }
     let base = git_output(&mesh_dir, &["merge-base", "HEAD", "refs/upstream-main"])?;
     let base = base.trim();
     let diff = git_output(&mesh_dir, &["diff", "-U0", base, "HEAD", "--", "*.rs"])?;
@@ -363,7 +470,11 @@ pub fn cmd_coverage_live(root: &Path, raw_args: &[String]) -> Result<(), String>
         fs::rename(&gguf_tmp, &gguf).map_err(|e| format!("rename downloaded gguf: {e}"))?;
     }
 
-    let out_dir = cache_root.join("out");
+    let run_nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let out_dir = cache_root.join(format!("out-{}-{run_nonce}", std::process::id()));
     fs::create_dir_all(&out_dir).map_err(|e| format!("create out dir: {e}"))?;
     let unit_lcov_path = out_dir.join("unit.lcov");
     let live_lcov_path = out_dir.join("live.lcov");
@@ -475,6 +586,7 @@ pub fn cmd_coverage_live(root: &Path, raw_args: &[String]) -> Result<(), String>
         fs::read_to_string(&unit_lcov_path).map_err(|e| format!("read unit.lcov: {e}"))?;
     let live_text =
         fs::read_to_string(&live_lcov_path).map_err(|e| format!("read live.lcov: {e}"))?;
+    let _ = fs::remove_dir_all(&out_dir);
     let unit = parse_lcov(&unit_text, &mesh_dir);
     let live = parse_lcov(&live_text, &mesh_dir);
     let changed = parse_diff_added_lines(&diff);

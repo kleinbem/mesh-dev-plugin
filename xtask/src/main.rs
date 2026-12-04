@@ -201,14 +201,33 @@ fn cmd_fmt(root: &Path) -> Result<(), String> {
     run_in(root, "nix", &["fmt"])
 }
 
+fn resolve_target_dir(root: &Path) -> PathBuf {
+    match env::var("CARGO_TARGET_DIR") {
+        Ok(val) if !val.trim().is_empty() => {
+            let p = PathBuf::from(val);
+            if p.is_relative() { root.join(p) } else { p }
+        }
+        _ => match env::var("HOME") {
+            Ok(home) if !home.trim().is_empty() => {
+                PathBuf::from(format!("{home}/.cache/mesh-dev-target"))
+            }
+            _ => root.join("target"),
+        },
+    }
+}
+
 fn idle_cargo(root: &Path, args: &[&str]) -> Command {
-    let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
-    let target_dir =
-        env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| format!("{home}/.cache/mesh-dev-target"));
-    let mut cmd = Command::new("chrt");
+    let target_dir = resolve_target_dir(root);
+    #[cfg(target_os = "linux")]
+    let mut cmd = {
+        let mut c = Command::new("chrt");
+        c.args(["--idle", "0", "ionice", "-c3", "cargo"]);
+        c
+    };
+    #[cfg(not(target_os = "linux"))]
+    let mut cmd = Command::new("cargo");
     cmd.current_dir(root)
         .env("CARGO_TARGET_DIR", target_dir)
-        .args(["--idle", "0", "ionice", "-c3", "cargo"])
         .args(args);
     cmd
 }
@@ -276,9 +295,7 @@ fn cmd_archive(root: &Path, target_arg: Option<&str>) -> Result<(), String> {
         _ => host,
     };
     let version = read_manifest_version(root, "plugin.toml")?;
-    let target_dir = env::var("CARGO_TARGET_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| root.join("target"));
+    let target_dir = root.join("target");
     let target_dir_str = target_dir.to_string_lossy().into_owned();
     run_in(
         root,
@@ -406,15 +423,22 @@ fn append_step_summary(markdown: &str) {
 }
 
 fn cmd_check_binary_budget(root: &Path) -> Result<(), String> {
+    let target_dir = resolve_target_dir(root);
+    let target_dir_str = target_dir.to_string_lossy().into_owned();
     run_in(
         root,
         "cargo",
-        &["build", "--locked", "--release", "--bin", "mesh-dev"],
+        &[
+            "build",
+            "--locked",
+            "--release",
+            "--bin",
+            "mesh-dev",
+            "--target-dir",
+            &target_dir_str,
+        ],
     )?;
-    let bin = root.join(format!(
-        "target/release/mesh-dev{}",
-        env::consts::EXE_SUFFIX
-    ));
+    let bin = target_dir.join(format!("release/mesh-dev{}", env::consts::EXE_SUFFIX));
     let bytes = fs::metadata(&bin)
         .map_err(|e| format!("stat {}: {e}", bin.display()))?
         .len();
@@ -444,7 +468,11 @@ fn cmd_check_binary_budget(root: &Path) -> Result<(), String> {
         return Err("mesh-dev mem-probe failed".to_string());
     }
     let probe_text = String::from_utf8_lossy(&probe_out.stdout);
-    let rss_kb = extract_json_u64(&probe_text, "self_rss_kb").unwrap_or(0);
+    let rss_opt = extract_json_u64(&probe_text, "self_rss_kb");
+    let rss_display = match rss_opt {
+        Some(kb) => format!("**{kb} KB**"),
+        None => "unsupported".to_string(),
+    };
 
     append_step_summary(&format!(
         "### Release Binary Size, Cold-Start & Idle RSS Budget\n\
@@ -452,9 +480,11 @@ fn cmd_check_binary_budget(root: &Path) -> Result<(), String> {
          |---|---|---|\n\
          | `mesh-dev` (stripped) | **{kb} KB** | <= 7,000 KB |\n\
          | `--version` cold-start (median of 5) | **{start_ms:.1} ms** | <= 150 ms |\n\
-         | Idle `self_rss_kb` (`mem-probe --gpu-probe off`) | **{rss_kb} KB** | <= 6,144 KB |"
+         | Idle `self_rss_kb` (`mem-probe --gpu-probe off`) | {rss_display} | <= 6,144 KB |"
     ));
-    println!("mesh-dev release size: {kb} KB, cold-start: {start_ms:.1} ms, idle RSS: {rss_kb} KB");
+    println!(
+        "mesh-dev release size: {kb} KB, cold-start: {start_ms:.1} ms, idle RSS: {rss_display}"
+    );
 
     if kb > 7000 {
         return Err(format!("release binary {kb} KB exceeds 7,000 KB budget"));
@@ -464,7 +494,9 @@ fn cmd_check_binary_budget(root: &Path) -> Result<(), String> {
             "cold-start median {start_ms:.1} ms exceeds 150 ms budget"
         ));
     }
-    if rss_kb > 6144 {
+    if let Some(rss_kb) = rss_opt
+        && rss_kb > 6144
+    {
         return Err(format!("idle RSS {rss_kb} KB exceeds 6,144 KB budget"));
     }
     Ok(())
