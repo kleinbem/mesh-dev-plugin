@@ -415,28 +415,25 @@ async fn startup_delay_reports_loading_health_and_env_probe_redacts_secrets() ->
     assert!(env_resp["redacted_mesh_llm_var_count"].as_u64().unwrap() >= 1);
 
     // Poll until startup delay elapses and HealthRequest transitions to state=ready.
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        let h_ready = exchange(
-            &mut stream,
-            4,
-            proto::envelope::Payload::HealthRequest(proto::HealthRequest {}),
-        )
-        .await?;
-        let proto::envelope::Payload::HealthResponse(hr_ready) = h_ready else {
-            bail!("expected HealthResponse after loading, got {h_ready:?}");
-        };
-        if hr_ready.detail.contains("state=ready") {
-            break;
+    timeout(Duration::from_secs(3), async {
+        loop {
+            let h_ready = exchange(
+                &mut stream,
+                4,
+                proto::envelope::Payload::HealthRequest(proto::HealthRequest {}),
+            )
+            .await?;
+            let proto::envelope::Payload::HealthResponse(hr_ready) = h_ready else {
+                bail!("expected HealthResponse after loading, got {h_ready:?}");
+            };
+            if hr_ready.detail.contains("state=ready") {
+                return Ok::<(), anyhow::Error>(());
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
         }
-        if Instant::now() >= deadline {
-            bail!(
-                "timed out waiting for state=ready, got: {}",
-                hr_ready.detail
-            );
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    })
+    .await
+    .context("timed out waiting for state=ready")??;
 
     drop(stream);
     let _ = timeout(Duration::from_secs(5), child.wait()).await;
