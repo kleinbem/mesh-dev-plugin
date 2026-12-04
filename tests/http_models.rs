@@ -319,7 +319,20 @@ async fn dev_slow_sse_streams_and_cancels_on_early_client_drop() -> Result<()> {
     .to_string();
 
     let mut s = send_raw(srv.port, "POST", "/v1/chat/completions", &[], Some(&body)).await?;
-    let first = read_some(&mut s, 120, Duration::from_secs(3)).await?;
+    let mut first = String::new();
+    let mut buf = [0u8; 2048];
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !first.contains("tok_001") {
+        let rem = deadline.saturating_duration_since(Instant::now());
+        if rem.is_zero() {
+            anyhow::bail!("timed out waiting for tok_001 in SSE stream: {first}");
+        }
+        let n = timeout(rem, s.read(&mut buf)).await??;
+        if n == 0 {
+            anyhow::bail!("unexpected EOF before tok_001 in SSE stream: {first}");
+        }
+        first.push_str(&String::from_utf8_lossy(&buf[..n]));
+    }
     assert!(
         first.contains("tok_001"),
         "expected first token in: {first}"
@@ -367,8 +380,8 @@ async fn dev_mid_stream_drop_flushes_chunks_then_aborts_without_done() -> Result
 
     let mut s = send_raw(srv.port, "POST", "/v1/chat/completions", &[], Some(&body)).await?;
     let mut raw = Vec::new();
-    // ConnectionReset or unexpected EOF is expected; ignore read error after partial data.
-    let _ = timeout(Duration::from_secs(5), s.read_to_end(&mut raw)).await;
+    // ConnectionReset or unexpected EOF is expected; propagate outer timeout only.
+    let _ = timeout(Duration::from_secs(5), s.read_to_end(&mut raw)).await?;
     let text = String::from_utf8_lossy(&raw);
     assert!(text.starts_with("HTTP/1.1 200"), "got: {text}");
     assert!(text.contains("partial_01"), "missing chunk 1: {text}");
