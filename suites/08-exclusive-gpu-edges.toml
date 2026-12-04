@@ -151,11 +151,14 @@ expect_contains = ['"model":"native-a"']
 # --- Virtual model owned by the exclusive plugin -------------------------------------
 
 [[step]]
+name = "mark logs before virtual model nested call"
+log_mark = "virtual"
+
+[[step]]
 name = "virtual model's nested call into the exclusive plugin answers"
 openai = { method = "POST", path = "/v1/chat/completions", body = { model = "dev/virtual-echo", messages = [{ role = "user", content = "nested" }] } }
 timeout_ms = 30000
 expect_status = 200
-log_mark = "virtual"
 
 [[step]]
 name = "nested plugin call took the handoff (native-a unloaded)"

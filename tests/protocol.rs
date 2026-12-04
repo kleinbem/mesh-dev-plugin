@@ -359,7 +359,7 @@ async fn startup_delay_reports_loading_health_and_env_probe_redacts_secrets() ->
     let mut child = plugin_command(&socket)
         .env("MESH_LLM_MODELS_DIR", "/tmp/shared-mesh-models")
         .env("MESH_LLM_JOIN_TOKEN", "top-secret-never-leak")
-        .args(["--startup-delay-ms", "220"])
+        .args(["--startup-delay-ms", "800"])
         .spawn()?;
     let (stream, _) = timeout(Duration::from_secs(10), listener.accept()).await??;
     let mut stream = LocalStream::Unix(stream);
@@ -414,22 +414,29 @@ async fn startup_delay_reports_loading_health_and_env_probe_redacts_secrets() ->
     );
     assert!(env_resp["redacted_mesh_llm_var_count"].as_u64().unwrap() >= 1);
 
-    // After startup delay elapses, HealthRequest transitions to state=ready.
-    tokio::time::sleep(Duration::from_millis(260)).await;
-    let h_ready = exchange(
-        &mut stream,
-        4,
-        proto::envelope::Payload::HealthRequest(proto::HealthRequest {}),
-    )
-    .await?;
-    let proto::envelope::Payload::HealthResponse(hr_ready) = h_ready else {
-        bail!("expected HealthResponse after loading, got {h_ready:?}");
-    };
-    assert!(
-        hr_ready.detail.contains("state=ready"),
-        "expected state=ready, got: {}",
-        hr_ready.detail
-    );
+    // Poll until startup delay elapses and HealthRequest transitions to state=ready.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let h_ready = exchange(
+            &mut stream,
+            4,
+            proto::envelope::Payload::HealthRequest(proto::HealthRequest {}),
+        )
+        .await?;
+        let proto::envelope::Payload::HealthResponse(hr_ready) = h_ready else {
+            bail!("expected HealthResponse after loading, got {h_ready:?}");
+        };
+        if hr_ready.detail.contains("state=ready") {
+            break;
+        }
+        if Instant::now() >= deadline {
+            bail!(
+                "timed out waiting for state=ready, got: {}",
+                hr_ready.detail
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
 
     drop(stream);
     let _ = timeout(Duration::from_secs(5), child.wait()).await;

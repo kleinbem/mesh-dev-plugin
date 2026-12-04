@@ -178,6 +178,7 @@ async fn public_mesh_is_refused_by_default_and_allowed_with_explicit_flag() -> R
         let listener = UnixListener::bind(&socket)?;
         let mut child = Command::new(env!("CARGO_BIN_EXE_mesh-dev"))
             .args(extra_args)
+            .env_remove("MESH_DEV_ALLOW_PUBLIC_MESH")
             .env("MESH_LLM_PLUGIN_ENDPOINT", &socket)
             .env("MESH_LLM_PLUGIN_TRANSPORT", "unix")
             .env("MESH_LLM_PLUGIN_NAME", "mesh-dev")

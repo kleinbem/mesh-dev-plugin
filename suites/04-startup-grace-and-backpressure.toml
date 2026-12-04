@@ -3,7 +3,7 @@ description = "Exercises A/B test targets #1 & #2: --startup-delay-secs loading 
 
 [mesh]
 plugin_args = [
-  "--startup-delay-secs", "2",
+  "--startup-delay-secs", "5",
   "--max-concurrency", "1",
   "--slow-sse-interval-ms", "200",
 ]
