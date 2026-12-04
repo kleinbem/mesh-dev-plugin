@@ -2,7 +2,7 @@
   description = "Zero-GPU developer and test plugin for Mesh-LLM (mesh-dev)";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/0bb2eedc20e4739f29e8045034f2828ad7054f8f";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   };
 
   outputs =
