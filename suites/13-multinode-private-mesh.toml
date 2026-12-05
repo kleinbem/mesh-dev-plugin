@@ -1,0 +1,48 @@
+name = "13-multinode-private-mesh"
+description = "Two-node private mesh via [[mesh.nodes]]: peer joins local over --join, serves requests while local holds exclusive_gpu."
+
+[mesh]
+ready_timeout_ms = 60000
+
+[[mesh.nodes]]
+name = "local"
+exclusive_gpu = true
+
+[[mesh.nodes]]
+name = "peer"
+join_node = "local"
+serve = true
+skip_mesh_dev = true
+skip_initial_model_wait = true
+
+[[step]]
+name = "local node exposes dev/partial-gpu"
+node = "local"
+expect_status = 200
+expect_contains = ["partial_gpu_complete"]
+[step.openai]
+method = "POST"
+path = "/v1/chat/completions"
+body = { model = "dev/partial-gpu-10ms", stream = false, messages = [{ role = "user", content = "local" }] }
+
+[[step]]
+name = "peer node joins private mesh and reaches console status"
+node = "peer"
+poll = true
+timeout_ms = 15000
+expect_status = 200
+[step.console_http]
+method = "GET"
+path = "/api/status"
+
+[[step]]
+name = "peer node forwards dev/echo across the private mesh"
+node = "peer"
+poll = true
+timeout_ms = 15000
+expect_status = 200
+expect_contains = ["\"model\":\"dev/echo\""]
+[step.openai]
+method = "POST"
+path = "/v1/chat/completions"
+body = { model = "dev/echo", stream = false, messages = [{ role = "user", content = "hello-from-peer" }] }
