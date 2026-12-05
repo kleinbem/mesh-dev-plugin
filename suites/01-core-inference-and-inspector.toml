@@ -83,7 +83,8 @@ name = "dev/mem-probe returns meminfo and self RSS fields"
 openai = { method = "POST", path = "/v1/chat/completions", body = { model = "dev/mem-probe", messages = [{ role = "user", content = "probe memory" }] } }
 expect_status = 200
 expect_contains = ["mem_available_kb", "self_rss_kb"]
-expect_not_contains = ["\"mem_available_kb\":null", "\"mem_available_kb\": null", "\"self_rss_kb\":null", "\"self_rss_kb\": null"]
+expect_not_contains = ["\"mem_available_kb\":null", "\"mem_available_kb\": null", "\"self_rss_kb\":null", "\"self_rss_kb\": null", "\\\"mem_available_kb\\\":null", "\\\"self_rss_kb\\\":null"]
+expect_json = { "choices.0.message.content|json.mem_available_kb" = { gte = 1024 }, "choices.0.message.content|json.self_rss_kb" = { gte = 100 } }
 
 [[step]]
 name = "dev/env-probe exposes allowlisted model cache vars (including host-resolved HF caches) and never leaks secrets"
