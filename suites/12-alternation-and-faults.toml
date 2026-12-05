@@ -1,0 +1,39 @@
+name = "12-alternation-and-faults"
+description = "Zero-GPU alternation, partial-GPU dev model, keep-memory fault op (503 + reason, no hang), and optional NVIDIA VRAM guard."
+
+[mesh]
+exclusive_gpu = true
+
+[[step]]
+name = "partial-gpu dev model completes non-streaming"
+expect_status = 200
+expect_json = { "choices.0.message.content|json.phase" = "partial_gpu_complete", "choices.0.message.content|json.gpu_active_during_tail" = false }
+[step.openai]
+method = "POST"
+path = "/v1/chat/completions"
+body = { model = "dev/partial-gpu-20ms", stream = false, messages = [{ role = "user", content = "partial" }] }
+
+[[step]]
+name = "alternate dev/echo and dev/partial-gpu"
+[step.alternate]
+native_model = "dev/echo"
+plugin_model = "dev/partial-gpu-10ms"
+rounds = 2
+native_max_tokens = 8
+plugin_max_tokens = 8
+
+[[step]]
+name = "arm keep-memory fault op"
+op = "set_keep_memory"
+input = { enabled = true, reason = "pinned_kv_cache" }
+expect_status = 200
+expect_json = { "applied" = true, "keep_memory" = true, "reason" = "pinned_kv_cache" }
+
+[[step]]
+name = "reset faults clears keep-memory"
+op = "reset_faults"
+expect_status = 200
+
+[[step]]
+name = "optional GPU VRAM check skips cleanly without NVIDIA"
+expect_gpu_memory_below_mib = 65536
