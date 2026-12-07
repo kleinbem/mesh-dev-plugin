@@ -1,0 +1,48 @@
+name: Mutation Testing
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly Sunday 04:00 UTC mutation audit on core pure-Rust logic modules.
+    - cron: "0 4 * * 0"
+
+permissions:
+  contents: read
+
+jobs:
+  mutants:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        file:
+          - src/faults.rs
+          - src/env_probe.rs
+          - src/mem_probe.rs
+          - src/models/mod.rs
+          - src/models/tool_call_edge.rs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-mutants
+
+      - name: Run cargo-mutants on ${{ matrix.file }}
+        run: |
+          set +e
+          cargo mutants --cargo-arg=--locked -p mesh-dev --file "${{ matrix.file }}" --timeout 60 --output .
+          rc=$?
+          set -e
+          {
+            echo "### Mutation Testing: \`${{ matrix.file }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cargo xtask mutants-summary mutants.out/outcomes.json
+          # Report findings in summary without failing scheduled runs on surviving non-critical mutants.
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then
+            exit "$rc"
+          fi
