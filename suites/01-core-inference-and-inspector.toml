@@ -187,6 +187,7 @@ expect_json = { "inspector.http.total_requests" = { gte = 10 }, "inspector.excha
 [[step]]
 name = "local_inference_observation.v1 observes plugin endpoints (#3209)"
 op = "stats"
+poll = true
 expect_status = 200
 expect_json = { "inspector.observation.finished_executions" = { gte = 5 }, "inspector.observation.ready_models" = { len_gte = 1 } }
 

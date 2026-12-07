@@ -245,25 +245,24 @@ impl RustLexState {
                     continue;
                 }
             }
+            if bytes[k] == b'b'
+                && bytes.get(k + 1) == Some(&b'\'')
+                && let Some(len) = char_literal_len(&line[k + 1..])
+            {
+                k += 1 + len;
+                continue;
+            }
             if bytes[k] == b'"' {
                 self.in_string = true;
                 self.string_escaped = false;
                 k += 1;
                 continue;
             }
-            if bytes[k] == b'\'' {
-                // Skip char literals like '{' or '\'', leaving lifetimes like 'a untouched.
-                if bytes.get(k + 1) == Some(&b'\\')
-                    && let Some(&end) = bytes.get(k + 3)
-                    && end == b'\''
-                {
-                    k += 4;
-                    continue;
-                }
-                if bytes.get(k + 2) == Some(&b'\'') {
-                    k += 3;
-                    continue;
-                }
+            if bytes[k] == b'\''
+                && let Some(len) = char_literal_len(&line[k..])
+            {
+                k += len;
+                continue;
             }
             on_code_byte(bytes[k]);
             k += 1;
@@ -271,6 +270,60 @@ impl RustLexState {
         // `src.lines()` strips the newline; a trailing `\` inside a string escaped that newline.
         if self.in_string && self.string_escaped {
             self.string_escaped = false;
+        }
+    }
+}
+
+/// Return the byte length of a complete Rust character literal starting at `s` (e.g. `'é'`,
+/// `'\"'`, `'\x22'`, `'\u{1F600}'`), or `None` for lifetimes such as `'a` and `'static`.
+fn char_literal_len(s: &str) -> Option<usize> {
+    let rest = s.strip_prefix('\'')?;
+    let mut chars = rest.char_indices();
+    let (_, first) = chars.next()?;
+    if first == '\'' {
+        return None;
+    }
+    if first != '\\' {
+        let (close_idx, close) = chars.next()?;
+        return (close == '\'').then_some(1 + close_idx + 1);
+    }
+    let (_, esc) = chars.next()?;
+    match esc {
+        'x' => {
+            let (_, h1) = chars.next()?;
+            let (_, h2) = chars.next()?;
+            if !h1.is_ascii_hexdigit() || !h2.is_ascii_hexdigit() {
+                return None;
+            }
+            let (close_idx, close) = chars.next()?;
+            (close == '\'').then_some(1 + close_idx + 1)
+        }
+        'u' => {
+            let (_, open) = chars.next()?;
+            if open != '{' {
+                return None;
+            }
+            let mut saw_hex = false;
+            for (_, ch) in chars.by_ref() {
+                if ch == '}' {
+                    if !saw_hex {
+                        return None;
+                    }
+                    let (close_idx, close) = chars.next()?;
+                    return (close == '\'').then_some(1 + close_idx + 1);
+                }
+                if ch != '_' && !ch.is_ascii_hexdigit() {
+                    return None;
+                }
+                if ch.is_ascii_hexdigit() {
+                    saw_hex = true;
+                }
+            }
+            None
+        }
+        _ => {
+            let (close_idx, close) = chars.next()?;
+            (close == '\'').then_some(1 + close_idx + 1)
         }
     }
 }
@@ -733,10 +786,12 @@ mod tests {
     #[test]
     fn inline_test_scanner_handles_continuations_and_inter_module_comments() {
         let src = "\
+pub fn pair<'a>(s: &'a str) -> (char, char, u8) { let _ = s; ('é','\"', b'\"') }
 #[cfg(test)]
 mod first_tests {
     const CONT: &str = \"\\
 \";
+    const UNICODE_CHAR: char = '\\u{1F600}';
 } /* trailing block comment
 still inside comment */
 #[cfg(test)]
@@ -747,13 +802,14 @@ mod second_tests {
 pub fn production() -> u8 { 1 }
 ";
         let excluded = inline_test_lines_src(src);
-        assert!(excluded.contains(&1));
-        assert!(excluded.contains(&5));
-        assert!(!excluded.contains(&6));
+        assert!(!excluded.contains(&1));
+        assert!(excluded.contains(&2));
         assert!(excluded.contains(&7));
-        assert!(excluded.contains(&11));
+        assert!(!excluded.contains(&8));
+        assert!(excluded.contains(&9));
+        assert!(excluded.contains(&13));
         assert!(
-            !excluded.contains(&12),
+            !excluded.contains(&14),
             "production line must not be excluded: {excluded:?}"
         );
     }
