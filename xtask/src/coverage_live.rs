@@ -264,6 +264,21 @@ impl RustLexState {
                 k += len;
                 continue;
             }
+            if bytes[k] == b'\''
+                && bytes
+                    .get(k + 1)
+                    .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+            {
+                // Lifetime token: consume `'ident` so `'r"..."` never looks like a raw-string prefix.
+                k += 1;
+                while bytes
+                    .get(k)
+                    .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                {
+                    k += 1;
+                }
+                continue;
+            }
             on_code_byte(bytes[k]);
             k += 1;
         }
@@ -787,6 +802,8 @@ mod tests {
     fn inline_test_scanner_handles_continuations_and_inter_module_comments() {
         let src = "\
 pub fn pair<'a>(s: &'a str) -> (char, char, u8) { let _ = s; ('é','\"', b'\"') }
+macro_rules! ignore_lt { ($lt:lifetime $s:literal) => {}; }
+ignore_lt!('r\"\\\"\");
 #[cfg(test)]
 mod first_tests {
     const CONT: &str = \"\\
@@ -803,13 +820,14 @@ pub fn production() -> u8 { 1 }
 ";
         let excluded = inline_test_lines_src(src);
         assert!(!excluded.contains(&1));
-        assert!(excluded.contains(&2));
-        assert!(excluded.contains(&7));
-        assert!(!excluded.contains(&8));
+        assert!(!excluded.contains(&3));
+        assert!(excluded.contains(&4));
         assert!(excluded.contains(&9));
-        assert!(excluded.contains(&13));
+        assert!(!excluded.contains(&10));
+        assert!(excluded.contains(&11));
+        assert!(excluded.contains(&15));
         assert!(
-            !excluded.contains(&14),
+            !excluded.contains(&16),
             "production line must not be excluded: {excluded:?}"
         );
     }

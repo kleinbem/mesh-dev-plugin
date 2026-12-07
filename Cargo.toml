@@ -3,7 +3,7 @@ resolver = "2"
 members = [".", "xtask"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 rust-version = "1.99"
 license = "Apache-2.0"
@@ -49,7 +49,7 @@ clap = { version = "4", features = ["derive", "env"] }
 dirs = "7"
 futures-util = "0.3"
 hex = "0.4"
-mesh-llm-plugin = { git = "https://github.com/Mesh-LLM/mesh-llm.git", rev = "f54b4dea0259f213c1b473907c9df5a52b3054f5" }
+mesh-llm-plugin = { git = "https://github.com/Mesh-LLM/mesh-llm.git", rev = "367234570ed4622da093f467bc61fcdd83eb8dde" }
 rmcp = { version = "3", features = ["server"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
