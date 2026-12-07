@@ -171,21 +171,140 @@ fn is_test_path(path: &str) -> bool {
         || base.ends_with("_tests.rs")
 }
 
+#[derive(Default)]
+struct RustLexState {
+    block_comment_depth: usize,
+    in_string: bool,
+    string_escaped: bool,
+    raw_hashes: Option<usize>,
+}
+
+impl RustLexState {
+    fn is_top_level(&self) -> bool {
+        self.block_comment_depth == 0 && !self.in_string && self.raw_hashes.is_none()
+    }
+
+    fn scan_line(&mut self, line: &str, mut on_code_byte: impl FnMut(u8)) {
+        let bytes = line.as_bytes();
+        let mut k = 0usize;
+        while k < bytes.len() {
+            if self.block_comment_depth > 0 {
+                if bytes[k] == b'/' && bytes.get(k + 1) == Some(&b'*') {
+                    self.block_comment_depth += 1;
+                    k += 2;
+                    continue;
+                }
+                if bytes[k] == b'*' && bytes.get(k + 1) == Some(&b'/') {
+                    self.block_comment_depth -= 1;
+                    k += 2;
+                    continue;
+                }
+                k += 1;
+                continue;
+            }
+            if let Some(hashes) = self.raw_hashes {
+                if bytes[k] == b'"'
+                    && bytes.len() >= k + 1 + hashes
+                    && bytes[k + 1..k + 1 + hashes].iter().all(|&b| b == b'#')
+                {
+                    self.raw_hashes = None;
+                    k += 1 + hashes;
+                    continue;
+                }
+                k += 1;
+                continue;
+            }
+            if self.in_string {
+                if self.string_escaped {
+                    self.string_escaped = false;
+                } else if bytes[k] == b'\\' {
+                    self.string_escaped = true;
+                } else if bytes[k] == b'"' {
+                    self.in_string = false;
+                }
+                k += 1;
+                continue;
+            }
+            if bytes[k] == b'/' && bytes.get(k + 1) == Some(&b'/') {
+                break;
+            }
+            if bytes[k] == b'/' && bytes.get(k + 1) == Some(&b'*') {
+                self.block_comment_depth += 1;
+                k += 2;
+                continue;
+            }
+            if bytes[k] == b'r' || (bytes[k] == b'b' && bytes.get(k + 1) == Some(&b'r')) {
+                let start = if bytes[k] == b'b' { k + 2 } else { k + 1 };
+                let mut h = 0usize;
+                while bytes.get(start + h) == Some(&b'#') {
+                    h += 1;
+                }
+                if bytes.get(start + h) == Some(&b'"') {
+                    self.raw_hashes = Some(h);
+                    k = start + h + 1;
+                    continue;
+                }
+            }
+            if bytes[k] == b'"' {
+                self.in_string = true;
+                self.string_escaped = false;
+                k += 1;
+                continue;
+            }
+            if bytes[k] == b'\'' {
+                // Skip char literals like '{' or '\'', leaving lifetimes like 'a untouched.
+                if bytes.get(k + 1) == Some(&b'\\')
+                    && let Some(&end) = bytes.get(k + 3)
+                    && end == b'\''
+                {
+                    k += 4;
+                    continue;
+                }
+                if bytes.get(k + 2) == Some(&b'\'') {
+                    k += 3;
+                    continue;
+                }
+            }
+            on_code_byte(bytes[k]);
+            k += 1;
+        }
+        // `src.lines()` strips the newline; a trailing `\` inside a string escaped that newline.
+        if self.in_string && self.string_escaped {
+            self.string_escaped = false;
+        }
+    }
+}
+
+struct OutDirCleanupGuard(PathBuf);
+
+impl Drop for OutDirCleanupGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 fn inline_test_lines(root: &Path, rel: &str) -> BTreeSet<usize> {
     let Ok(src) = fs::read_to_string(root.join(rel)) else {
         return BTreeSet::new();
     };
+    inline_test_lines_src(&src)
+}
+
+fn inline_test_lines_src(src: &str) -> BTreeSet<usize> {
     let lines: Vec<&str> = src.lines().collect();
     let mut excluded = BTreeSet::new();
     let mut idx = 0usize;
-    let mut block_comment_depth = 0usize;
+    let mut lex = RustLexState::default();
     while idx < lines.len() {
-        if lines[idx].trim() == "#[cfg(test)]"
+        if lex.is_top_level()
+            && lines[idx].trim() == "#[cfg(test)]"
             && let Some(next) = lines.get(idx + 1)
         {
             let nt = next.trim_start();
             if nt.starts_with("mod ") || nt.starts_with("pub mod ") || nt.starts_with("pub(") {
                 if nt.trim_end().ends_with(';') && !nt.contains('{') {
+                    lex.scan_line(lines[idx], |_| {});
+                    lex.scan_line(next, |_| {});
                     excluded.insert(idx + 1);
                     excluded.insert(idx + 2);
                     idx += 2;
@@ -193,100 +312,16 @@ fn inline_test_lines(root: &Path, rel: &str) -> BTreeSet<usize> {
                 }
                 let mut depth = 0isize;
                 let mut opened = false;
-                let mut in_string = false;
-                let mut string_escaped = false;
-                let mut raw_hashes: Option<usize> = None;
                 for (j, line) in lines.iter().enumerate().skip(idx) {
                     excluded.insert(j + 1);
-                    let bytes = line.as_bytes();
-                    let mut k = 0;
-                    while k < bytes.len() {
-                        if block_comment_depth > 0 {
-                            if bytes[k] == b'/' && bytes.get(k + 1) == Some(&b'*') {
-                                block_comment_depth += 1;
-                                k += 2;
-                                continue;
-                            }
-                            if bytes[k] == b'*' && bytes.get(k + 1) == Some(&b'/') {
-                                block_comment_depth -= 1;
-                                k += 2;
-                                continue;
-                            }
-                            k += 1;
-                            continue;
-                        }
-                        if let Some(hashes) = raw_hashes {
-                            if bytes[k] == b'"'
-                                && bytes.len() >= k + 1 + hashes
-                                && bytes[k + 1..k + 1 + hashes].iter().all(|&b| b == b'#')
-                            {
-                                raw_hashes = None;
-                                k += 1 + hashes;
-                                continue;
-                            }
-                            k += 1;
-                            continue;
-                        }
-                        if in_string {
-                            if string_escaped {
-                                string_escaped = false;
-                            } else if bytes[k] == b'\\' {
-                                string_escaped = true;
-                            } else if bytes[k] == b'"' {
-                                in_string = false;
-                            }
-                            k += 1;
-                            continue;
-                        }
-                        if bytes[k] == b'/' && bytes.get(k + 1) == Some(&b'/') {
-                            break;
-                        }
-                        if bytes[k] == b'/' && bytes.get(k + 1) == Some(&b'*') {
-                            block_comment_depth += 1;
-                            k += 2;
-                            continue;
-                        }
-                        if bytes[k] == b'r' || (bytes[k] == b'b' && bytes.get(k + 1) == Some(&b'r'))
-                        {
-                            let start = if bytes[k] == b'b' { k + 2 } else { k + 1 };
-                            let mut h = 0usize;
-                            while bytes.get(start + h) == Some(&b'#') {
-                                h += 1;
-                            }
-                            if bytes.get(start + h) == Some(&b'"') {
-                                raw_hashes = Some(h);
-                                k = start + h + 1;
-                                continue;
-                            }
-                        }
-                        if bytes[k] == b'"' {
-                            in_string = true;
-                            string_escaped = false;
-                            k += 1;
-                            continue;
-                        }
-                        if bytes[k] == b'\'' {
-                            // Skip char literals like '{' or '\'', leaving lifetimes like 'a untouched.
-                            if bytes.get(k + 1) == Some(&b'\\')
-                                && let Some(&end) = bytes.get(k + 3)
-                                && end == b'\''
-                            {
-                                k += 4;
-                                continue;
-                            }
-                            if bytes.get(k + 2) == Some(&b'\'') {
-                                k += 3;
-                                continue;
-                            }
-                        }
-                        if bytes[k] == b'{' {
+                    lex.scan_line(line, |b| {
+                        if b == b'{' {
                             depth += 1;
                             opened = true;
-                        } else if bytes[k] == b'}' {
+                        } else if b == b'}' {
                             depth -= 1;
                         }
-                        k += 1;
-                    }
+                    });
                     if opened && depth <= 0 {
                         idx = j + 1;
                         break;
@@ -298,6 +333,7 @@ fn inline_test_lines(root: &Path, rel: &str) -> BTreeSet<usize> {
                 continue;
             }
         }
+        lex.scan_line(lines[idx], |_| {});
         idx += 1;
     }
     excluded
@@ -476,6 +512,7 @@ pub fn cmd_coverage_live(root: &Path, raw_args: &[String]) -> Result<(), String>
         .unwrap_or(0);
     let out_dir = cache_root.join(format!("out-{}-{run_nonce}", std::process::id()));
     fs::create_dir_all(&out_dir).map_err(|e| format!("create out dir: {e}"))?;
+    let out_dir_cleanup = OutDirCleanupGuard(out_dir.clone());
     let unit_lcov_path = out_dir.join("unit.lcov");
     let live_lcov_path = out_dir.join("live.lcov");
 
@@ -586,7 +623,7 @@ pub fn cmd_coverage_live(root: &Path, raw_args: &[String]) -> Result<(), String>
         fs::read_to_string(&unit_lcov_path).map_err(|e| format!("read unit.lcov: {e}"))?;
     let live_text =
         fs::read_to_string(&live_lcov_path).map_err(|e| format!("read live.lcov: {e}"))?;
-    let _ = fs::remove_dir_all(&out_dir);
+    drop(out_dir_cleanup);
     let unit = parse_lcov(&unit_text, &mesh_dir);
     let live = parse_lcov(&live_text, &mesh_dir);
     let changed = parse_diff_added_lines(&diff);
@@ -691,5 +728,45 @@ mod tests {
         assert_eq!(parsed["mesh/src/foo.rs"][&11], 1);
         assert_eq!(parsed["mesh/src/foo.rs"][&12], 0);
         assert_eq!(format_ranges([11, 12, 15, 17, 18]), "11-12,15,17-18");
+    }
+
+    #[test]
+    fn inline_test_scanner_handles_continuations_and_inter_module_comments() {
+        let src = "\
+#[cfg(test)]
+mod first_tests {
+    const CONT: &str = \"\\
+\";
+} /* trailing block comment
+still inside comment */
+#[cfg(test)]
+mod second_tests {
+    #[test]
+    fn ok() {}
+}
+pub fn production() -> u8 { 1 }
+";
+        let excluded = inline_test_lines_src(src);
+        assert!(excluded.contains(&1));
+        assert!(excluded.contains(&5));
+        assert!(!excluded.contains(&6));
+        assert!(excluded.contains(&7));
+        assert!(excluded.contains(&11));
+        assert!(
+            !excluded.contains(&12),
+            "production line must not be excluded: {excluded:?}"
+        );
+    }
+
+    #[test]
+    fn out_dir_cleanup_guard_removes_directory_on_drop() {
+        let dir = env::temp_dir().join(format!("mesh-dev-xtask-guard-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        fs::write(dir.join("unit.lcov"), "SF:foo\n").expect("write dummy file");
+        {
+            let _guard = OutDirCleanupGuard(dir.clone());
+            assert!(dir.exists());
+        }
+        assert!(!dir.exists());
     }
 }

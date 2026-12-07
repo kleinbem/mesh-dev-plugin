@@ -3,6 +3,7 @@ description = "Zero-GPU alternation, partial-GPU dev model, keep-memory fault op
 
 [mesh]
 exclusive_gpu = true
+plugin_args = ["--models", "dev/echo,dev/partial-gpu,dev/partial-gpu-10ms,dev/partial-gpu-20ms"]
 
 [[step]]
 name = "partial-gpu dev model completes non-streaming"

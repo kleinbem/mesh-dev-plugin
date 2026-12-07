@@ -63,20 +63,20 @@ exclusive_gpu = true
 | `dev/http-429` | HTTP `429 Too Many Requests` + `Retry-After: 2` | Rate-limit handling, `Retry-After` propagation |
 | `dev/malformed-sse` | Emits 1 valid chunk then invalid JSON and a truncated SSE frame without `[DONE]` | Proxy SSE parser resilience |
 | `dev/tool-call-edge` | Split multi-chunk `<think>` with decoy `</tool_call>` + structured `tool_calls` JSON arguments containing `<think>` & `</tool_call>` (or raw-tag mode with `mode=raw-tag`) | Streaming/non-streaming parser edge cases & digest normalization |
-| `dev/mem-probe`, `dev/mem-probe-hold-5s` (or any `dev/mem-probe-hold-<N>s`/`ms`) | Reads live `/proc/meminfo` (`MemAvailable`, `SwapFree`), self `VmRSS`, Tegra UMA, and optional GPU memory; `hold` variants hold the response/stream and return `before` + `after` snapshots | Deterministic `exclusive_gpu` handoff assertions (tracking: `Mesh-LLM/mesh-llm#3174`) and RSS checks |
+| `dev/mem-probe`, `dev/mem-probe-hold-5s` (or any `dev/mem-probe-hold-<N>s`/`ms`) | Reads live `/proc/meminfo` + `VmRSS` on Linux (`sysctl` + `vm_stat` + `ps` on macOS), Tegra UMA, and optional GPU memory; `hold` variants hold the response/stream and return `before` + `after` snapshots | Deterministic `exclusive_gpu` handoff assertions (tracking: `Mesh-LLM/mesh-llm#3174`) and RSS checks |
 | `dev/env-probe` | Reports strictly allowlisted non-secret `MESH_LLM_*` and cache-path env vars (never tokens/secrets) | Shared model-cache env propagation tests |
 | `dev/virtual-echo` | Virtual model (`VirtualModelRouter`) that invokes nested `PluginContext::infer("dev/echo", ...)` for both JSON and SSE streaming | Virtual-model orchestration, progress lines, and nested inference |
 
-## Full `mesh-llm 0.80.0` Plugin Contract Coverage
+## Full `mesh-llm 0.81.0-rc.2` Plugin Contract Coverage
 
 Beyond fake inference, `mesh-dev` exercises the entire v3 plugin contract:
 
-- **Typed `[plugin.settings]`** validated via bundled `plugin-manifest.json` (`config_schema`)
+- **Typed `[plugin.settings]`** validated via bundled `plugin-manifest.json` (archive installs) or `mesh-dev --print-package-manifest` (`command` plugins)
 - **Stapled HTTP routes**: buffered `GET /api/plugins/mesh-dev/http/ping` & `POST /api/plugins/mesh-dev/http/echo`, plus streamed SSE `GET /api/plugins/mesh-dev/http/stream` (`StreamMode::Http1`)
 - **Full Streamable HTTP MCP (`POST /mcp`)**: tools (`mesh-dev.<op>`), exact resources (`mesh-dev://status`, `mesh-dev://models`), prefix resource template (`mesh-dev://inspect/{source}`), prompts (`mesh-dev.diagnose_model`), completions, and SEP-2663 tasks (`tasks/get`, `tasks/update`, `tasks/cancel`)
 - **Host lifecycle & security capabilities**: `openai_exchange.v1` (admission allow/deny, `x-plugin-<hex>-*` response headers, `sha256-v1` wire-byte side streams), opt-in `request_transform.v1`, `plugin_status.v1`, `plugin_keys.v1`, `peer_blocks.v1`, `local_channels.v1` (`mesh-dev/bus`), and `mesh_event_*` subscriptions
 
-See [`docs/CAPABILITY_AUDIT.md`](docs/CAPABILITY_AUDIT.md) for the complete `mesh-llm 0.80.0` capability matrix and confirmed upstream bugs/SDK gaps.
+See [`docs/CAPABILITY_AUDIT.md`](docs/CAPABILITY_AUDIT.md) for the complete `mesh-llm 0.81.0-rc.2` capability matrix and confirmed upstream bugs/SDK gaps.
 
 ## Key CLI / `[[plugin]] args` Flags for A/B Testing
 

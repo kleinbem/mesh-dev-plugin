@@ -6,12 +6,15 @@ ready_timeout_ms = 60000
 
 [[mesh.nodes]]
 name = "local"
+serve = true
 exclusive_gpu = true
+plugin_args = ["--models", "dev/echo,dev/partial-gpu,dev/partial-gpu-10ms"]
+node_env = { MESH_LLM_NO_RUNTIME_DOWNLOAD = "1" }
 
 [[mesh.nodes]]
 name = "peer"
 join_node = "local"
-serve = true
+serve = false
 skip_mesh_dev = true
 skip_initial_model_wait = true
 
