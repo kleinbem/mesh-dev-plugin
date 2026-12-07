@@ -52,7 +52,7 @@ use crate::worker::{WorkerCoordinator, serve_with_coordinator};
 use args::{
     AnnounceKeyArgs, ClearArgs, CreateTaskArgs, EmptyArgs, InjectCrashArgs, InjectHealthArgs,
     InjectHttpFaultArgs, InspectRecentArgs, NegotiatedCaps, PeerBlockArgs, PublishStatusArgs,
-    SendChannelArgs, SetModelOverrideArgs,
+    SendChannelArgs, SetKeepMemoryArgs, SetModelOverrideArgs,
 };
 use observation::spawn_observation_task;
 use ops::register_operations;
@@ -182,6 +182,10 @@ pub fn build_manifest_with_options(
         .item(operation::<ExchangePolicy>(
             "set_exchange_policy",
             "Configure OpenAI exchange hook decision (abstain/allow/deny), response_headers, and annotations.",
+        ))
+        .item(operation::<SetKeepMemoryArgs>(
+            "set_keep_memory",
+            "Retain plugin memory after inference so POST /v1/unload immediately returns HTTP 503 with reason instead of unloading.",
         ))
         .item(operation::<TransformPolicy>(
             "set_transform_policy",
@@ -848,6 +852,13 @@ mod tests {
                 .iter()
                 .any(|op| op.name == "create_task")
         );
+        assert!(
+            manifest
+                .operations
+                .iter()
+                .any(|op| op.name == "set_keep_memory")
+        );
+        assert_eq!(manifest.operations.len(), 22);
         assert!(manifest.peer_evidence_verifier.is_none());
 
         let verifier_args = DevArgs {

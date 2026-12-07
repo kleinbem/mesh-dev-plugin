@@ -171,16 +171,124 @@ pub fn recommended_native_long_tokens(snap: &MemorySnapshot) -> u32 {
     }
 }
 
-/// Read the current process's resident set size (`VmRSS`) in KiB on Linux.
+/// Read the current process's resident set size (`VmRSS` on Linux, `ps` on macOS) in KiB.
 pub fn read_self_rss_kb() -> Option<u64> {
-    let content = fs::read_to_string("/proc/self/status").ok()?;
-    parse_proc_status_rss_kb(&content)
+    if let Ok(content) = fs::read_to_string("/proc/self/status") {
+        return parse_proc_status_rss_kb(&content);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return read_macos_ps_rss_kb();
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
 }
 
 fn read_proc_meminfo() -> ProcMemInfo {
-    fs::read_to_string("/proc/meminfo")
-        .map(|raw| parse_proc_meminfo(&raw))
-        .unwrap_or_default()
+    if let Ok(raw) = fs::read_to_string("/proc/meminfo") {
+        return parse_proc_meminfo(&raw);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return read_macos_meminfo();
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        ProcMemInfo::default()
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn read_macos_ps_rss_kb() -> Option<u64> {
+    let pid = std::process::id().to_string();
+    let out = Command::new("ps")
+        .args(["-o", "rss=", "-p", &pid])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    parse_ps_rss_kb(&String::from_utf8_lossy(&out.stdout))
+}
+
+#[cfg(target_os = "macos")]
+fn read_macos_meminfo() -> ProcMemInfo {
+    let total_kb = Command::new("sysctl")
+        .args(["-n", "hw.memsize"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .trim()
+                .parse::<u64>()
+                .ok()
+        })
+        .map(|bytes| bytes / 1024);
+    let vm_stat = Command::new("vm_stat")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    parse_macos_vm_stat(&vm_stat, total_kb)
+}
+
+pub fn parse_ps_rss_kb(raw: &str) -> Option<u64> {
+    raw.split_whitespace().next()?.parse::<u64>().ok()
+}
+
+pub fn parse_macos_vm_stat(raw: &str, mem_total_kb: Option<u64>) -> ProcMemInfo {
+    let mut page_size_bytes = 4096u64;
+    let mut free_pages = None;
+    let mut inactive_pages = 0u64;
+    let mut speculative_pages = 0u64;
+
+    for line in raw.lines() {
+        if let Some((_, after)) = line.split_once("page size of ")
+            && let Some(num) = after.split_whitespace().next()
+            && let Ok(parsed) = num.parse::<u64>()
+            && parsed > 0
+        {
+            page_size_bytes = parsed;
+            continue;
+        }
+        let Some((key, rest)) = line.split_once(':') else {
+            continue;
+        };
+        let pages = rest.trim().trim_end_matches('.').parse::<u64>().ok();
+        match key.trim() {
+            "Pages free" => free_pages = pages,
+            "Pages inactive" => inactive_pages = pages.unwrap_or(0),
+            "Pages speculative" => speculative_pages = pages.unwrap_or(0),
+            _ => {}
+        }
+    }
+
+    let pages_to_kb = |pages: u64| pages.saturating_mul(page_size_bytes) / 1024;
+    let mem_free_kb = free_pages.map(pages_to_kb);
+    let mem_available_kb = free_pages.map(|free| {
+        pages_to_kb(
+            free.saturating_add(inactive_pages)
+                .saturating_add(speculative_pages),
+        )
+    });
+
+    ProcMemInfo {
+        mem_total_kb,
+        mem_free_kb,
+        mem_available_kb,
+        swap_total_kb: None,
+        swap_free_kb: None,
+    }
 }
 
 pub fn parse_proc_meminfo(raw: &str) -> ProcMemInfo {
@@ -399,6 +507,23 @@ VmRSS:\t    3412 kB
 Threads:\t4
 ";
         assert_eq!(parse_proc_status_rss_kb(sample), Some(3_412));
+        assert_eq!(parse_ps_rss_kb("  4096 \n"), Some(4_096));
+        assert_eq!(parse_ps_rss_kb(""), None);
+    }
+
+    #[test]
+    fn parses_macos_vm_stat_pages() {
+        let sample = "\
+Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                               12500.
+Pages active:                            142000.
+Pages inactive:                          130000.
+Pages speculative:                         7500.
+";
+        let info = parse_macos_vm_stat(sample, Some(16 * 1024 * 1024));
+        assert_eq!(info.mem_total_kb, Some(16 * 1024 * 1024));
+        assert_eq!(info.mem_free_kb, Some(12_500 * 16));
+        assert_eq!(info.mem_available_kb, Some((12_500 + 130_000 + 7_500) * 16));
     }
 
     #[test]

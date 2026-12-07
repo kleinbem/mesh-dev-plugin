@@ -23,6 +23,13 @@ fn main() -> Result<()> {
 
     let cli = Cli::parse();
 
+    if cli.print_package_manifest {
+        let manifest =
+            build_manifest_with_options("http://127.0.0.1:0/v1", "mesh-dev", &cli.plugin_args);
+        println!("{}", mesh_llm_plugin::package_manifest_json(&manifest)?);
+        return Ok(());
+    }
+
     if let Some(Command::Manifest { dev }) = cli.command {
         let manifest = build_manifest_with_options("http://127.0.0.1:0/v1", "mesh-dev", &dev);
         println!("{}", mesh_llm_plugin::package_manifest_json(&manifest)?);
@@ -164,9 +171,9 @@ fn run_check_command(
         );
         println!(
             "  ca_bundle: {}",
-            ca_bundle.as_deref().unwrap_or(
-                "NONE (note: Mesh-LLM/mesh-llm#3196 affects plain-HTTP probes without CA certs)"
-            )
+            ca_bundle
+                .as_deref()
+                .unwrap_or("NONE (only needed for HTTPS probes)")
         );
         println!("  recommended MESH_DEV_NATIVE_LONG_TOKENS={recommended_tokens}");
     }

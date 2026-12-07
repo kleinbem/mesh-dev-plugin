@@ -93,45 +93,47 @@ pub(super) fn render_mesh_config(cfg: &MeshSuiteConfig, command: Option<&str>) -
     let mut root = toml::Table::new();
     root.insert("version".into(), toml::Value::Integer(1));
 
-    let mut plugin = toml::Table::new();
-    plugin.insert("name".into(), toml::Value::String("mesh-dev".into()));
-    if let Some(cmd) = command {
-        plugin.insert("command".into(), toml::Value::String(cmd.to_string()));
+    let mut plugins = Vec::new();
+    if !cfg.skip_mesh_dev {
+        let mut plugin = toml::Table::new();
+        plugin.insert("name".into(), toml::Value::String("mesh-dev".into()));
+        if let Some(cmd) = command {
+            plugin.insert("command".into(), toml::Value::String(cmd.to_string()));
+        }
+        if !cfg.plugin_args.is_empty() {
+            plugin.insert(
+                "args".into(),
+                toml::Value::Array(
+                    cfg.plugin_args
+                        .iter()
+                        .map(|s| toml::Value::String(s.clone()))
+                        .collect(),
+                ),
+            );
+        }
+        if cfg.allow_inference_observation {
+            plugin.insert(
+                "allow_inference_observation".into(),
+                toml::Value::Boolean(true),
+            );
+        }
+        if cfg.allow_peer_blocks {
+            plugin.insert("allow_peer_blocks".into(), toml::Value::Boolean(true));
+        }
+        if let Some(settings) = &cfg.settings {
+            plugin.insert("settings".into(), toml::Value::Table(settings.clone()));
+        }
+        if let Some(grant) = &cfg.openai_exchange_grant {
+            plugin.insert(
+                "openai_exchange_grant".into(),
+                toml::Value::Table(grant.clone()),
+            );
+        }
+        if cfg.exclusive_gpu {
+            plugin.insert("exclusive_gpu".into(), toml::Value::Boolean(true));
+        }
+        plugins.push(toml::Value::Table(plugin));
     }
-    if !cfg.plugin_args.is_empty() {
-        plugin.insert(
-            "args".into(),
-            toml::Value::Array(
-                cfg.plugin_args
-                    .iter()
-                    .map(|s| toml::Value::String(s.clone()))
-                    .collect(),
-            ),
-        );
-    }
-    if cfg.allow_inference_observation {
-        plugin.insert(
-            "allow_inference_observation".into(),
-            toml::Value::Boolean(true),
-        );
-    }
-    if cfg.allow_peer_blocks {
-        plugin.insert("allow_peer_blocks".into(), toml::Value::Boolean(true));
-    }
-    if let Some(settings) = &cfg.settings {
-        plugin.insert("settings".into(), toml::Value::Table(settings.clone()));
-    }
-    if let Some(grant) = &cfg.openai_exchange_grant {
-        plugin.insert(
-            "openai_exchange_grant".into(),
-            toml::Value::Table(grant.clone()),
-        );
-    }
-    if cfg.exclusive_gpu {
-        plugin.insert("exclusive_gpu".into(), toml::Value::Boolean(true));
-    }
-
-    let mut plugins = vec![toml::Value::Table(plugin)];
     for extra in &cfg.extra_plugins {
         let mut entry = toml::Table::new();
         entry.insert("name".into(), toml::Value::String(extra.name.clone()));
@@ -168,7 +170,9 @@ pub(super) fn render_mesh_config(cfg: &MeshSuiteConfig, command: Option<&str>) -
         plugins.push(toml::Value::Table(entry));
     }
 
-    root.insert("plugin".into(), toml::Value::Array(plugins));
+    if !plugins.is_empty() {
+        root.insert("plugin".into(), toml::Value::Array(plugins));
+    }
     if !cfg.models.is_empty() {
         let models = cfg
             .models

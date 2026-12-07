@@ -55,7 +55,7 @@ pub(super) async fn run_single_suite(
             name: "default".to_string(),
             serve: spec.mesh.serve,
             exclusive_gpu: spec.mesh.exclusive_gpu,
-            skip_mesh_dev: false,
+            skip_mesh_dev: spec.mesh.skip_mesh_dev,
             skip_initial_model_wait: spec.mesh.skip_initial_model_wait,
             plugin_args: spec.mesh.plugin_args.clone(),
             plugin_env: spec.mesh.plugin_env.clone(),
@@ -122,6 +122,7 @@ pub(super) async fn run_single_suite(
             allow_peer_blocks: spec.mesh.allow_peer_blocks,
             settings: spec.mesh.settings.clone(),
             openai_exchange_grant: spec.mesh.openai_exchange_grant.clone(),
+            skip_mesh_dev: node.skip_mesh_dev,
             skip_initial_model_wait: node.skip_initial_model_wait,
             exclusive_gpu: node.exclusive_gpu,
             serve: node.serve,
@@ -179,7 +180,11 @@ pub(super) async fn run_single_suite(
 
         let stderr_log = node_home.join("mesh-llm.err");
         let stderr_file = std::fs::File::create(&stderr_log)?;
-        let mut node_args = vec![
+        let mut node_args = Vec::new();
+        if !node.serve {
+            node_args.push("client".to_string());
+        }
+        node_args.extend([
             "--config".to_string(),
             config_path.display().to_string(),
             "--port".to_string(),
@@ -188,10 +193,7 @@ pub(super) async fn run_single_suite(
             console_port.to_string(),
             "--bind-port".to_string(),
             bind_port.to_string(),
-        ];
-        if !node.serve {
-            node_args.push("--client".to_string());
-        }
+        ]);
         if let Some(target_name) = &node.join_node {
             let token = invite_tokens.get(target_name).ok_or_else(|| {
                 anyhow!(

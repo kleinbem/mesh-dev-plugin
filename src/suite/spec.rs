@@ -39,6 +39,9 @@ pub struct MeshSuiteConfig {
     /// Optional `[plugin.openai_exchange_grant]` table.
     #[serde(default)]
     pub openai_exchange_grant: Option<toml::Table>,
+    /// Omit installing and configuring the built-in `mesh-dev` plugin on this node.
+    #[serde(default)]
+    pub skip_mesh_dev: bool,
     /// Skip waiting for `dev/echo` on `/v1/models` before step 1 (e.g. for `--startup-delay-secs` tests).
     #[serde(default)]
     pub skip_initial_model_wait: bool,
