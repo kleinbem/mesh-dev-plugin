@@ -29,6 +29,10 @@ pub struct Cli {
     #[command(subcommand)]
     pub command: Option<Command>,
 
+    /// Print the packaged `PluginManifest` JSON to stdout and exit (`mesh-llm` command-plugin schema probe).
+    #[arg(long, default_value_t = false)]
+    pub print_package_manifest: bool,
+
     /// Plugin runtime arguments used when launched directly by `mesh-llm`.
     #[command(flatten)]
     pub plugin_args: DevArgs,
@@ -271,5 +275,27 @@ impl DevArgs {
 
     pub fn total_startup_delay(&self) -> Duration {
         Duration::from_secs(self.startup_delay_secs) + Duration::from_millis(self.startup_delay_ms)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_print_package_manifest_with_optional_plugin_flags() {
+        let cli = Cli::try_parse_from(["mesh-dev", "--print-package-manifest"])
+            .expect("parse --print-package-manifest");
+        assert!(cli.print_package_manifest);
+        assert!(cli.command.is_none());
+
+        let with_flags = Cli::try_parse_from([
+            "mesh-dev",
+            "--enable-request-transform",
+            "--print-package-manifest",
+        ])
+        .expect("parse --print-package-manifest with plugin flags");
+        assert!(with_flags.print_package_manifest);
+        assert!(with_flags.plugin_args.enable_request_transform);
     }
 }

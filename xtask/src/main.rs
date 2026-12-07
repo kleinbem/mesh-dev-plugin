@@ -177,19 +177,39 @@ fn cmd_bump(root: &Path, ver: &str) -> Result<(), String> {
     cmd_check_versions(root)
 }
 
+fn resolve_backing_git_dir(root: &Path) -> Option<PathBuf> {
+    if root.join(".git").exists() {
+        return None;
+    }
+    let jj_repo_ptr = root.join(".jj/repo");
+    if !jj_repo_ptr.is_file() {
+        return None;
+    }
+    let rel = fs::read_to_string(&jj_repo_ptr).ok()?;
+    let target_jj_repo = root.join(".jj").join(rel.trim());
+    let backing_root = target_jj_repo.parent()?.parent()?;
+    let git_dir = backing_root.join(".git");
+    git_dir.is_dir().then_some(git_dir)
+}
+
 fn cmd_preflight(root: &Path) -> Result<(), String> {
     cmd_check_versions(root)?;
     cmd_check_loc(root)?;
     run_in(root, "cargo", &["fmt", "--all", "--", "--check"])?;
     run_in(root, "nix", &["fmt", "--", "--ci"])?;
     if Command::new("nix-check-workarounds")
-        .arg("--version")
+        .arg("--help")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .is_ok()
+        .is_ok_and(|s| s.success())
     {
-        run_in(root, "nix-check-workarounds", &["."])?;
+        let mut cmd = Command::new("nix-check-workarounds");
+        cmd.current_dir(root).arg(".");
+        if let Some(git_dir) = resolve_backing_git_dir(root) {
+            cmd.env("GIT_DIR", git_dir).env("GIT_WORK_TREE", root);
+        }
+        run(&mut cmd)?;
     } else {
         eprintln!("note: nix-check-workarounds not on PATH; skipping workaround-link check");
     }
@@ -201,19 +221,27 @@ fn cmd_fmt(root: &Path) -> Result<(), String> {
     run_in(root, "nix", &["fmt"])
 }
 
-fn resolve_target_dir(root: &Path) -> PathBuf {
-    match env::var("CARGO_TARGET_DIR") {
-        Ok(val) if !val.trim().is_empty() => {
+fn resolve_target_dir_with(
+    root: &Path,
+    cargo_target_dir: Option<&str>,
+    home: Option<&str>,
+) -> PathBuf {
+    match cargo_target_dir {
+        Some(val) if !val.trim().is_empty() => {
             let p = PathBuf::from(val);
             if p.is_relative() { root.join(p) } else { p }
         }
-        _ => match env::var("HOME") {
-            Ok(home) if !home.trim().is_empty() => {
-                PathBuf::from(format!("{home}/.cache/mesh-dev-target"))
-            }
+        _ => match home {
+            Some(home) if !home.trim().is_empty() => root.join(home).join(".cache/mesh-dev-target"),
             _ => root.join("target"),
         },
     }
+}
+
+fn resolve_target_dir(root: &Path) -> PathBuf {
+    let cargo_target_dir = env::var("CARGO_TARGET_DIR").ok();
+    let home = env::var("HOME").ok();
+    resolve_target_dir_with(root, cargo_target_dir.as_deref(), home.as_deref())
 }
 
 fn idle_cargo(root: &Path, args: &[&str]) -> Command {
@@ -743,6 +771,23 @@ mod tests {
         let root = repo_root();
         assert!(cmd_check_versions(&root).is_ok());
         assert!(cmd_check_loc(&root).is_ok());
+    }
+
+    #[test]
+    fn resolves_relative_and_absolute_target_dirs() {
+        let root = Path::new("/workspace/mesh-dev-plugin");
+        assert_eq!(
+            resolve_target_dir_with(root, None, Some("/home/martin")),
+            PathBuf::from("/home/martin/.cache/mesh-dev-target")
+        );
+        assert_eq!(
+            resolve_target_dir_with(root, None, Some(".")),
+            PathBuf::from("/workspace/mesh-dev-plugin/./.cache/mesh-dev-target")
+        );
+        assert_eq!(
+            resolve_target_dir_with(root, Some("custom-target"), Some("/home/martin")),
+            PathBuf::from("/workspace/mesh-dev-plugin/custom-target")
+        );
     }
 
     #[test]

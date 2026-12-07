@@ -214,6 +214,13 @@ sleep_ms = 1
         assert!(rendered.contains("name = \"layerstream\""));
         assert!(rendered.contains("command = \"/usr/local/bin/layerstream\""));
         assert!(rendered.contains("RUST_LOG = \"info\""));
+
+        let peer_cfg = MeshSuiteConfig {
+            skip_mesh_dev: true,
+            ..Default::default()
+        };
+        let peer_rendered = process::render_mesh_config(&peer_cfg, None).unwrap();
+        assert!(!peer_rendered.contains("mesh-dev"));
     }
 
     #[test]

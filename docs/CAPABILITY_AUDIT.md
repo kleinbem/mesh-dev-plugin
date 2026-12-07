@@ -1,9 +1,8 @@
-# Mesh-LLM `0.80.0` Plugin Capability Audit & Bug Report
+# Mesh-LLM `0.81.0-rc.2` Plugin Capability Audit & Bug Report
 
-This document audits every plugin capability defined in `mesh-llm 0.80.0` (`mesh-llm-plugin` and
-`mesh-llm-host-runtime` at upstream commit `ea3d3e5c6`, byte-identical on `mesh-llm-plugin` to
-release tag `v0.80.0` / `2b9e64ae`), maps each surface to declarative conformance tests in
-`mesh-dev`, and records every bug and SDK/DSL gap verified live against the real `mesh-llm 0.80.0`
+This document audits every plugin capability defined in `mesh-llm 0.81.0-rc.2` (`mesh-llm-plugin` and
+`mesh-llm-host-runtime` at upstream commit `f54b4dea02`), maps each surface to declarative conformance tests in
+`mesh-dev`, and records every bug and SDK/DSL gap verified live against the real `mesh-llm`
 binary.
 
 ## How to Reproduce Everything
@@ -21,13 +20,13 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
 
 ---
 
-## Complete Capability Matrix (`mesh-llm 0.80.0`)
+## Complete Capability Matrix (`mesh-llm 0.81.0-rc.2`)
 
-| # | Capability / Surface | `SimplePlugin` SDK | `plugin!` Macro DSL | Live E2E Status (`mesh-llm 0.80.0`) | Declarative Test Coverage |
+| # | Capability / Surface | `SimplePlugin` SDK | `plugin!` Macro DSL | Live E2E Status (`mesh-llm 0.81.0-rc.2`) | Declarative Test Coverage |
 |---|---|---|---|---|---|
 | 1 | Managed OpenAI inference endpoint (`endpoint:inference/openai_compatible`) | Yes | Yes (`inference::provider`) | **PASS** (exact-match `/v1/models` routing; ~15s health re-poll) | `suites/01`, `suites/04` |
 | 2 | Operations (`mesh-llm plugins call` + `/api/plugins/<name>/tools/<op>`) | Yes (`OperationRouter`) | Yes (`mcp::tool`) | **PASS** (`INVALID_PARAMS` maps to HTTP 400) | `suites/01`, `suites/02` |
-| 3 | Typed `config_schema` & `[plugin.settings]` strict validation | Yes (`config_schema`) | Yes (`config: [...]`) | **PASS** (requires bundled `plugin-manifest.json` in archive) | `suites/02` Steps 1–2 |
+| 3 | Typed `config_schema` & `[plugin.settings]` strict validation | Yes (`config_schema`) | Yes (`config: [...]`) | **PASS** (bundled `plugin-manifest.json` in archives, or `--print-package-manifest` for `command` plugins) | `suites/02` Steps 1–2 |
 | 4 | Stapled buffered HTTP routes (`/api/plugins/<name>/http/*`) | Yes (`http_get`/`http_post`) | Yes (`http::get`/`post`, **leaks MCP tools — Bug #1**) | **PASS** (`GET /ping`, `POST /echo`) | `suites/02` Steps 5–6, `tests/declarative_dsl.rs` |
 | 5 | Stapled streamed HTTP routes (`StreamMode::Http1` side stream) | Yes (`on_open_stream` + `.streamed_response()`) | **No** (no `on_open_stream`) | **PASS** (`GET /stream` SSE over Unix side stream) | `suites/02` Step 7 |
 | 6 | MCP Tools (`POST /mcp` Streamable HTTP `tools/list`, `tools/call`) | Yes | Yes | **PASS** (qualified as `<plugin>.<tool>`) | `suites/02` Steps 8–9 |
@@ -43,7 +42,7 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
 | 16 | `local_channels.v1` + `mesh_event_*` subscriptions | Yes (`on_channel_message`, `on_mesh_event`) | Yes (`mesh: [...]`, `events: [...]`) | **PASS** (`send_channel` on `mesh-dev/bus`) | `suites/02` Step 34, `tests/declarative_dsl.rs` |
 | 17 | `openai_exchange.v1` (admission, response headers, `sha256-v1` wire side streams) | Yes (`with_openai_exchange_handler` + `on_open_stream`) | **No** | **PASS** (header injection, HTTP 403 deny, `sha256-v1` receipts verified) | `suites/01`, `suites/02` Steps 35–40 |
 | 18 | `request_transform.v1` (host-private pre-inference transform) | Yes (`with_request_transform`) | **No** | **PASS** (`unchanged`, `tag_system`, `reject`, `corrupt_model` rejected) | `suites/03` (10/10 steps) |
-| 19 | `local_inference_observation.v1` (`allow_inference_observation = true`) | Yes (`subscribe_inference_observation`) | **No** | **PARTIAL / GAP (Bug #3)** — subscribes cleanly, 0 events for plugin endpoints | `suites/01` Steps 24–25 |
+| 19 | `local_inference_observation.v1` (`allow_inference_observation = true`) | Yes (`subscribe_inference_observation`) | **No** | **PASS** (readiness + execution lifecycle events emitted for plugin endpoints; `upstream: Mesh-LLM/mesh-llm#3209`) | `suites/01` Steps 24–25, 27 |
 | 20 | Host supervision, health checks, startup grace & crash restart | Yes (`with_health`, `STARTUP_DISABLED_ERROR_CODE`) | Partial (no `on_initialize`) | **PASS** (`--startup-delay-secs`, `inject_crash` restart recovery) | `suites/02` Steps 41–42, `suites/04` |
 | 21 | `web_ui` static bundle & slots (`overview`, `diagnostics` config section) | Yes (`web_ui(...)`) | Yes (`web_ui: [...]`) | Added (`web-ui/register-mesh-plugin-ui.js` bundle + manifest + archive) | `suites/02` Steps 3–4, `tests/declarative_dsl.rs` |
 | 22 | `model_assets.v1` host-managed `[[models]]` (`PrepareModelAssetsRequest`) | Yes (`models::ASSET_CAPABILITY`) | No | **PASS** (`local_dir` + `options.alias`) | `suites/10-model-assets.toml` |
@@ -99,8 +98,8 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
   to `local_inference_observation.v1`: subscribers succeed (`status = "subscribed"`), yet receive
   `0` execution events and `ready_models = []` even while `openai_exchange.v1` observes every
   request.
-- **Upstream**: `tracking: Mesh-LLM/mesh-llm#3187`, `upstream: Mesh-LLM/mesh-llm#3209`
-- **Reproducer**: `suites/01-core-inference-and-inspector.toml` Steps 24–25 (Step 25 `XFAIL`).
+- **Upstream**: `tracking: Mesh-LLM/mesh-llm#3187`, `upstream: Mesh-LLM/mesh-llm#3209` (**Fixed** in `dd775498ff`)
+- **Reproducer**: `suites/01-core-inference-and-inspector.toml` Steps 24–25 and 27 (now asserting `finished_executions >= 5`, `ready_models` populated, and `observation.recent_finished` non-empty directly).
 
 ### Bug #4 — `PluginRuntime::handle_initialize` returns `-32600` (`INVALID_REQUEST`) for missing host capabilities before checking `host_protocol_version`, causing supervisor restart loops
 
@@ -157,7 +156,7 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
 
 ### `exclusive_gpu` handoff for on-demand native models
 
-- **Upstream**: `tracking: Mesh-LLM/mesh-llm#3174`, `upstream: Mesh-LLM/mesh-llm#3195`
+- **Upstream**: `tracking: Mesh-LLM/mesh-llm#3174`, `upstream: Mesh-LLM/mesh-llm#3195` (**Merged** in `71b8b01a06`)
 - **Suites**: `06-exclusive-gpu-handoff` (53 steps), `07-exclusive-gpu-opt-out` (3),
   `08-exclusive-gpu-edges` (22), `09-exclusive-gpu-no-native` (4)
 - **Covers**: unload before the plugin runs, pinned models kept, native requests waiting and
@@ -203,10 +202,11 @@ support for:
    default `failure_policy = "best_effort"`, returning a non-UUID token silently trips the exchange
    circuit breaker after 3 requests and suppresses subsequent admission/header decisions without
    surfacing a client error.
-3. **`plugin-manifest.json` required in archives for strict `[plugin.settings]`**:
+3. **`plugin-manifest.json` / `--print-package-manifest` required for strict `[plugin.settings]`**:
    `mesh/crates/mesh-llm-plugin-manager/src/archive.rs:21` reads `<plugin>/plugin-manifest.json`
-   at install time. Without it, `mesh-llm plugins install` succeeds silently, but any
-   `[plugin.settings]` entry later fails `mesh-llm config validate` with `SchemaUnavailable`.
+   at archive install time, and `command = "..."` plugins are probed via `<command> --print-package-manifest`
+   (`upstream: Mesh-LLM/mesh-llm#3259`, **Fixed** in `3645cf83c1`). Without either manifest source, any
+   `[plugin.settings]` entry fails `mesh-llm config validate` with `SchemaUnavailable`.
 4. **`TaskStore<T>` unnecessary `T: Default` bound**:
    `mesh/crates/mesh-llm-plugin/src/helpers.rs:1086` derives `Default` on `TaskStore<T>` without
    providing `TaskStore::new()`, requiring custom task payload types to implement `Default`.

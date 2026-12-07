@@ -184,13 +184,12 @@ op = "stats"
 expect_status = 200
 expect_json = { "inspector.http.total_requests" = { gte = 10 }, "inspector.exchange.distinct_exchanges" = { gte = 5 }, "inspector.observation.status" = "subscribed" }
 
-# WORKAROUND(mesh-llm): XFAIL probe until plugin-hosted inference emits observation events (tracking: Mesh-LLM/mesh-llm#3187, upstream: Mesh-LLM/mesh-llm#3209).
 [[step]]
-name = "UPSTREAM PROBE #3: local_inference_observation.v1 observes plugin endpoints (expected gap)"
+name = "local_inference_observation.v1 observes plugin endpoints (#3209)"
 op = "stats"
+poll = true
 expect_status = 200
-expect_json = { "inspector.observation.finished_executions" = { gte = 1 } }
-expect_failure_note = "Confirmed upstream gap in mesh-llm 0.80.0 (tracking: Mesh-LLM/mesh-llm#3187, upstream: Mesh-LLM/mesh-llm#3209): local_inference_observation.v1 only wires observe_frontend() into native Skippy; plugin-hosted OpenAI endpoints report 0 executions."
+expect_json = { "inspector.observation.finished_executions" = { gte = 5 }, "inspector.observation.ready_models" = { len_gte = 1 } }
 
 [[step]]
 name = "unknown /api/... POST on OpenAI ingress returns 404 (#3197)"
@@ -202,7 +201,7 @@ name = "inspect_recent returns bounded records across sources"
 op = "inspect_recent"
 input = { source = "all", limit = 10 }
 expect_status = 200
-expect_json = { "http" = { len_gte = 1 }, "exchange" = { len_gte = 1 } }
+expect_json = { "http" = { len_gte = 1 }, "observation.recent_finished" = { len_gte = 1 }, "exchange" = { len_gte = 1 } }
 
 [[step]]
 name = "streaming client disconnect cancels upstream dev/slow-sse-1tps"
