@@ -122,7 +122,7 @@ mod tests {
     use serde_json::json;
 
     use super::assert::{
-        check_json_assertion, resolve_json_path, resolve_suite_repo_root, substitute_json,
+        check_json_assertion, resolve_json_path, resolve_suite_repo_root_with, substitute_json,
     };
     use super::*;
 
@@ -236,8 +236,16 @@ sleep_ms = 1
         let suite_file = suites_dir.join("10-model-assets.toml");
         std::fs::write(&suite_file, "name = \"10\"\n").unwrap();
 
-        let resolved = resolve_suite_repo_root(Some(&suite_file));
+        let resolved = resolve_suite_repo_root_with(Some(&suite_file), None);
         assert_eq!(resolved, tmp.join("share/mesh-dev").display().to_string());
+        assert_eq!(
+            resolve_suite_repo_root_with(Some(&suite_file), Some("   ")),
+            tmp.join("share/mesh-dev").display().to_string()
+        );
+        assert_eq!(
+            resolve_suite_repo_root_with(Some(&suite_file), Some("/explicit/root")),
+            "/explicit/root"
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

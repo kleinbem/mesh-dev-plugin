@@ -264,6 +264,16 @@ impl Default for DevArgs {
 }
 
 impl DevArgs {
+    /// Resolve the effective plugin name, falling back to `"mesh-dev"` when blank.
+    pub fn resolved_plugin_name(&self) -> &str {
+        let trimmed = self.plugin_name.trim();
+        if trimmed.is_empty() {
+            "mesh-dev"
+        } else {
+            trimmed
+        }
+    }
+
     /// Resolve the enabled model IDs, defaulting to all built-in models if `--models` is empty.
     pub fn resolved_models(&self) -> Vec<String> {
         if self.models.is_empty() {
@@ -304,7 +314,12 @@ mod tests {
         .expect("parse --print-package-manifest with plugin flags");
         assert!(with_flags.print_package_manifest);
         assert!(with_flags.plugin_args.enable_request_transform);
-        assert_eq!(with_flags.plugin_args.plugin_name, "dev-a");
+        assert_eq!(with_flags.plugin_args.resolved_plugin_name(), "dev-a");
+        let blank_name = DevArgs {
+            plugin_name: "   ".to_string(),
+            ..DevArgs::default()
+        };
+        assert_eq!(blank_name.resolved_plugin_name(), "mesh-dev");
 
         let after_subcommand = Cli::try_parse_from([
             "mesh-dev",

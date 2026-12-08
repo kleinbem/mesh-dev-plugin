@@ -253,10 +253,18 @@ pub(super) fn check_json_assertion(
 /// 3. `<prefix>/share/mesh-dev` next to the running `mesh-dev` binary, when present.
 /// 4. Compile-time `CARGO_MANIFEST_DIR`.
 pub(super) fn resolve_suite_repo_root(suite_path: Option<&std::path::Path>) -> String {
-    if let Ok(explicit) = std::env::var("REPO_ROOT")
-        && !explicit.trim().is_empty()
+    let env_override = std::env::var("REPO_ROOT").ok();
+    resolve_suite_repo_root_with(suite_path, env_override.as_deref())
+}
+
+pub(super) fn resolve_suite_repo_root_with(
+    suite_path: Option<&std::path::Path>,
+    env_override: Option<&str>,
+) -> String {
+    if let Some(explicit) = env_override.map(str::trim)
+        && !explicit.is_empty()
     {
-        return explicit;
+        return explicit.to_string();
     }
     if let Some(path) = suite_path {
         let abs = if path.is_absolute() {
@@ -313,15 +321,17 @@ fn expand_env_str(input: &str, repo_root: &str) -> Result<String> {
             .find('}')
             .ok_or_else(|| anyhow!("unterminated ${{ in {input:?}"))?;
         let name = &after[..end];
-        let value = match std::env::var(name) {
-            Ok(v) if !v.is_empty() => v,
-            _ if name == "REPO_ROOT" => repo_root.to_string(),
-            Err(e) => {
-                return Err(e).with_context(|| {
-                    format!("environment variable {name} (used in suite config) is unset")
-                });
+        let value = if name == "REPO_ROOT" {
+            repo_root.to_string()
+        } else {
+            match std::env::var(name) {
+                Ok(v) => v,
+                Err(e) => {
+                    return Err(e).with_context(|| {
+                        format!("environment variable {name} (used in suite config) is unset")
+                    });
+                }
             }
-            Ok(v) => v,
         };
         out.push_str(&value);
         rest = &after[end + 1..];

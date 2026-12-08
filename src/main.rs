@@ -30,13 +30,15 @@ fn main() -> Result<()> {
             ) => dev,
             _ => &cli.plugin_args,
         };
-        let manifest = build_manifest_with_options("http://127.0.0.1:0/v1", &dev.plugin_name, dev);
+        let manifest =
+            build_manifest_with_options("http://127.0.0.1:0/v1", dev.resolved_plugin_name(), dev);
         println!("{}", mesh_llm_plugin::package_manifest_json(&manifest)?);
         return Ok(());
     }
 
     if let Some(Command::Manifest { dev }) = cli.command {
-        let manifest = build_manifest_with_options("http://127.0.0.1:0/v1", &dev.plugin_name, &dev);
+        let manifest =
+            build_manifest_with_options("http://127.0.0.1:0/v1", dev.resolved_plugin_name(), &dev);
         println!("{}", mesh_llm_plugin::package_manifest_json(&manifest)?);
         return Ok(());
     }

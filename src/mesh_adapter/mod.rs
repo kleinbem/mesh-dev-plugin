@@ -307,11 +307,7 @@ pub fn build_plugin_with_managed(
     managed_config_error: Option<String>,
     worker_coord: Option<WorkerCoordinator>,
 ) -> SimplePlugin {
-    let plugin_name = if dev_args.plugin_name.trim().is_empty() {
-        DEFAULT_PLUGIN_NAME.to_string()
-    } else {
-        dev_args.plugin_name.clone()
-    };
+    let plugin_name = dev_args.resolved_plugin_name().to_string();
     let manifest = build_manifest_with_options(&endpoint_base, &plugin_name, &dev_args);
     let capabilities = manifest.capabilities.clone();
     let metadata = PluginMetadata::new(
