@@ -862,5 +862,42 @@ async fn partial_gpu_and_keep_memory_fault_work() -> Result<()> {
     assert_eq!(status, 200);
     assert!(unload_ok.contains("\"unload_count\":1"), "{unload_ok}");
 
+    // Also verify isolated-worker coordinator `/v1/unload` honors keep-memory fault.
+    let coord_args = DevArgs {
+        isolated_worker: true,
+        ..DevArgs::default()
+    };
+    let coord_state = build_app_state(&coord_args);
+    let coord = mesh_dev::worker::WorkerCoordinator::new(coord_args, coord_state.clone());
+    let coord_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let coord_port = coord_listener.local_addr()?.port();
+    let coord_handle = tokio::spawn(async move {
+        let _ = mesh_dev::worker::serve_with_coordinator(coord_listener, coord).await;
+    });
+    coord_state
+        .faults
+        .set_keep_memory(true, Some("worker_pinned".into()));
+    let mut s = send_raw(coord_port, "POST", "/v1/unload", &[], Some("{}")).await?;
+    let (status, _, worker_unload_err) = read_http(&mut s, Duration::from_secs(2)).await?;
+    assert_eq!(status, 503);
+    assert!(
+        worker_unload_err.contains("worker_pinned"),
+        "{worker_unload_err}"
+    );
+    assert!(
+        worker_unload_err.contains("memory_retained"),
+        "{worker_unload_err}"
+    );
+    coord_state.faults.reset_all();
+    let mut s = send_raw(coord_port, "POST", "/v1/unload", &[], Some("{}")).await?;
+    let (status, _, worker_unload_ok) = read_http(&mut s, Duration::from_secs(2)).await?;
+    assert_eq!(status, 200);
+    assert!(
+        worker_unload_ok.contains("\"unloaded\":true"),
+        "{worker_unload_ok}"
+    );
+    coord_state.request_shutdown();
+    let _ = coord_handle.await;
+
     Ok(())
 }

@@ -269,6 +269,21 @@ async fn coord_models(State(coord): State<WorkerCoordinator>) -> Response {
 }
 
 async fn coord_unload(State(coord): State<WorkerCoordinator>) -> Response {
+    if let Some(reason) = coord.parent_state.faults.keep_memory_reason() {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            axum::Json(json!({
+                "unloaded": false,
+                "reason": reason,
+                "error": {
+                    "message": reason,
+                    "type": "server_error",
+                    "code": "memory_retained",
+                },
+            })),
+        )
+            .into_response();
+    }
     let count = coord.unload().await;
     coord.unload_count.store(count, Ordering::Relaxed);
     (

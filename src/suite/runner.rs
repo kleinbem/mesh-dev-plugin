@@ -12,8 +12,8 @@ use tokio::process::Command;
 use tokio::time::{sleep, timeout};
 
 use super::assert::{
-    check_log, check_response, decode_chunked, step_has_log_checks, substitute_json,
-    substitute_str, toml_to_json,
+    check_log, check_response, decode_chunked, resolve_suite_repo_root, step_has_log_checks,
+    substitute_json, substitute_str, toml_to_json,
 };
 use super::process::{
     TempDirGuard, allocate_free_port, build_local_archive, create_temp_home, fetch_invite_token,
@@ -27,6 +27,7 @@ use super::spec::{
 
 pub(super) async fn run_single_suite(
     spec: &SuiteSpec,
+    suite_path: &std::path::Path,
     opts: &SuiteRunOptions,
 ) -> Result<SuiteOutcome> {
     let missing: Vec<&str> = spec
@@ -43,6 +44,7 @@ pub(super) async fn run_single_suite(
         )));
     }
 
+    let repo_root = resolve_suite_repo_root(Some(suite_path));
     let tmp_home = create_temp_home(&spec.name)?;
     let _cleanup = TempDirGuard(tmp_home.clone());
     let archive_path = match &opts.archive {
@@ -138,7 +140,7 @@ pub(super) async fn run_single_suite(
         if spec.mesh.nodes.is_empty() {
             node_cfg = spec.mesh.clone();
         }
-        let config_toml = render_mesh_config(&node_cfg, None)?;
+        let config_toml = render_mesh_config(&node_cfg, None, &repo_root)?;
         let config_path = mesh_dir.join("config.toml");
         std::fs::write(&config_path, &config_toml)?;
 
@@ -304,6 +306,7 @@ pub(super) async fn run_single_suite(
     let result = async {
         let mut ctx = RunCtx::new(default_node.clone(), endpoints);
         ctx.vars.extend(extra_vars);
+        ctx.vars.insert("REPO_ROOT".into(), repo_root.clone());
         ctx.vars
             .insert("NODE_HOME".into(), tmp_home.display().to_string());
         ctx.vars.insert(
