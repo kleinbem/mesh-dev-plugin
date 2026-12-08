@@ -24,14 +24,21 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     if cli.print_package_manifest {
+        let dev = match &cli.command {
+            Some(
+                Command::Plugin { dev } | Command::Manifest { dev } | Command::Serve { dev, .. },
+            ) => dev,
+            _ => &cli.plugin_args,
+        };
         let manifest =
-            build_manifest_with_options("http://127.0.0.1:0/v1", "mesh-dev", &cli.plugin_args);
+            build_manifest_with_options("http://127.0.0.1:0/v1", dev.resolved_plugin_name(), dev);
         println!("{}", mesh_llm_plugin::package_manifest_json(&manifest)?);
         return Ok(());
     }
 
     if let Some(Command::Manifest { dev }) = cli.command {
-        let manifest = build_manifest_with_options("http://127.0.0.1:0/v1", "mesh-dev", &dev);
+        let manifest =
+            build_manifest_with_options("http://127.0.0.1:0/v1", dev.resolved_plugin_name(), &dev);
         println!("{}", mesh_llm_plugin::package_manifest_json(&manifest)?);
         return Ok(());
     }
@@ -171,9 +178,9 @@ fn run_check_command(
         );
         println!(
             "  ca_bundle: {}",
-            ca_bundle
-                .as_deref()
-                .unwrap_or("NONE (only needed for HTTPS probes)")
+            ca_bundle.as_deref().unwrap_or(
+                "NONE (needed for HTTPS probes, and plain-HTTP probes on mesh-llm <= 0.80.0 before Mesh-LLM/mesh-llm#3196)"
+            )
         );
         println!("  recommended MESH_DEV_NATIVE_LONG_TOKENS={recommended_tokens}");
     }

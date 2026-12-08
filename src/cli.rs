@@ -30,7 +30,7 @@ pub struct Cli {
     pub command: Option<Command>,
 
     /// Print the packaged `PluginManifest` JSON to stdout and exit (`mesh-llm` command-plugin schema probe).
-    #[arg(long, default_value_t = false)]
+    #[arg(long, global = true, default_value_t = false)]
     pub print_package_manifest: bool,
 
     /// Plugin runtime arguments used when launched directly by `mesh-llm`.
@@ -115,6 +115,10 @@ pub enum Command {
     reason = "clap CLI flags map directly to independent boolean switches"
 )]
 pub struct DevArgs {
+    /// Plugin registration name advertised in manifests and schema probes.
+    #[arg(long, env = "MESH_LLM_PLUGIN_NAME", default_value = "mesh-dev")]
+    pub plugin_name: String,
+
     /// Comma-separated subset of `dev/*` model IDs to advertise (defaults to all built-in models).
     #[arg(long, env = "MESH_DEV_MODELS", value_delimiter = ',')]
     pub models: Vec<String>,
@@ -232,6 +236,7 @@ pub struct DevArgs {
 impl Default for DevArgs {
     fn default() -> Self {
         Self {
+            plugin_name: "mesh-dev".to_string(),
             models: Vec::new(),
             max_concurrency: 1,
             token_delay_ms: 0,
@@ -259,6 +264,16 @@ impl Default for DevArgs {
 }
 
 impl DevArgs {
+    /// Resolve the effective plugin name, falling back to `"mesh-dev"` when blank.
+    pub fn resolved_plugin_name(&self) -> &str {
+        let trimmed = self.plugin_name.trim();
+        if trimmed.is_empty() {
+            "mesh-dev"
+        } else {
+            trimmed
+        }
+    }
+
     /// Resolve the enabled model IDs, defaulting to all built-in models if `--models` is empty.
     pub fn resolved_models(&self) -> Vec<String> {
         if self.models.is_empty() {
@@ -292,10 +307,31 @@ mod tests {
         let with_flags = Cli::try_parse_from([
             "mesh-dev",
             "--enable-request-transform",
+            "--plugin-name",
+            "dev-a",
             "--print-package-manifest",
         ])
         .expect("parse --print-package-manifest with plugin flags");
         assert!(with_flags.print_package_manifest);
         assert!(with_flags.plugin_args.enable_request_transform);
+        assert_eq!(with_flags.plugin_args.resolved_plugin_name(), "dev-a");
+        let blank_name = DevArgs {
+            plugin_name: "   ".to_string(),
+            ..DevArgs::default()
+        };
+        assert_eq!(blank_name.resolved_plugin_name(), "mesh-dev");
+
+        let after_subcommand = Cli::try_parse_from([
+            "mesh-dev",
+            "plugin",
+            "--enable-request-transform",
+            "--print-package-manifest",
+        ])
+        .expect("parse --print-package-manifest after subcommand");
+        assert!(after_subcommand.print_package_manifest);
+        let Some(Command::Plugin { dev }) = after_subcommand.command else {
+            panic!("expected Plugin subcommand");
+        };
+        assert!(dev.enable_request_transform);
     }
 }

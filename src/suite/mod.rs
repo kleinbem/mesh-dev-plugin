@@ -65,7 +65,7 @@ pub async fn run_suites(paths: &[PathBuf], opts: &SuiteRunOptions) -> Result<()>
             } else {
                 spec.name.clone()
             };
-            match run_single_suite(&spec, opts).await {
+            match run_single_suite(&spec, path, opts).await {
                 Ok(SuiteOutcome::Passed(steps_ran)) => {
                     total_steps += steps_ran;
                     println!("PASS suite '{label}' ({steps_ran} steps)\n");
@@ -121,7 +121,9 @@ mod tests {
 
     use serde_json::json;
 
-    use super::assert::{check_json_assertion, resolve_json_path, substitute_json};
+    use super::assert::{
+        check_json_assertion, resolve_json_path, resolve_suite_repo_root_with, substitute_json,
+    };
     use super::*;
 
     #[test]
@@ -209,7 +211,8 @@ sleep_ms = 1
 "#,
         )
         .expect("parse suite");
-        let rendered = process::render_mesh_config(&spec.mesh, Some("/tmp/mesh-dev")).unwrap();
+        let rendered =
+            process::render_mesh_config(&spec.mesh, Some("/tmp/mesh-dev"), "/repo").unwrap();
         assert!(rendered.contains("name = \"mesh-dev\""));
         assert!(rendered.contains("name = \"layerstream\""));
         assert!(rendered.contains("command = \"/usr/local/bin/layerstream\""));
@@ -219,8 +222,31 @@ sleep_ms = 1
             skip_mesh_dev: true,
             ..Default::default()
         };
-        let peer_rendered = process::render_mesh_config(&peer_cfg, None).unwrap();
+        let peer_rendered = process::render_mesh_config(&peer_cfg, None, "/repo").unwrap();
         assert!(!peer_rendered.contains("mesh-dev"));
+    }
+
+    #[test]
+    fn resolves_suite_repo_root_from_installed_share_layout() {
+        let tmp = std::env::temp_dir().join(format!("mesh-dev-share-{}", std::process::id()));
+        let suites_dir = tmp.join("share/mesh-dev/suites");
+        let fixtures_dir = tmp.join("share/mesh-dev/fixtures/model-assets");
+        std::fs::create_dir_all(&suites_dir).unwrap();
+        std::fs::create_dir_all(&fixtures_dir).unwrap();
+        let suite_file = suites_dir.join("10-model-assets.toml");
+        std::fs::write(&suite_file, "name = \"10\"\n").unwrap();
+
+        let resolved = resolve_suite_repo_root_with(Some(&suite_file), None);
+        assert_eq!(resolved, tmp.join("share/mesh-dev").display().to_string());
+        assert_eq!(
+            resolve_suite_repo_root_with(Some(&suite_file), Some("   ")),
+            tmp.join("share/mesh-dev").display().to_string()
+        );
+        assert_eq!(
+            resolve_suite_repo_root_with(Some(&suite_file), Some("/explicit/root")),
+            "/explicit/root"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

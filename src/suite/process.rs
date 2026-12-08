@@ -89,7 +89,11 @@ pub(super) async fn build_local_archive(tmp_home: &Path) -> Result<PathBuf> {
     Ok(archive)
 }
 
-pub(super) fn render_mesh_config(cfg: &MeshSuiteConfig, command: Option<&str>) -> Result<String> {
+pub(super) fn render_mesh_config(
+    cfg: &MeshSuiteConfig,
+    command: Option<&str>,
+    repo_root: &str,
+) -> Result<String> {
     let mut root = toml::Table::new();
     root.insert("version".into(), toml::Value::Integer(1));
 
@@ -140,21 +144,24 @@ pub(super) fn render_mesh_config(cfg: &MeshSuiteConfig, command: Option<&str>) -
         if let Some(cmd) = &extra.command {
             entry.insert(
                 "command".into(),
-                expand_env_toml(toml::Value::String(cmd.clone()))?,
+                expand_env_toml(toml::Value::String(cmd.clone()), repo_root)?,
             );
         }
         if !extra.args.is_empty() {
             let args = extra
                 .args
                 .iter()
-                .map(|s| expand_env_toml(toml::Value::String(s.clone())))
+                .map(|s| expand_env_toml(toml::Value::String(s.clone()), repo_root))
                 .collect::<Result<Vec<_>>>()?;
             entry.insert("args".into(), toml::Value::Array(args));
         }
         if !extra.env.is_empty() {
             let mut env_tbl = toml::Table::new();
             for (k, v) in &extra.env {
-                env_tbl.insert(k.clone(), expand_env_toml(toml::Value::String(v.clone()))?);
+                env_tbl.insert(
+                    k.clone(),
+                    expand_env_toml(toml::Value::String(v.clone()), repo_root)?,
+                );
             }
             entry.insert("env".into(), toml::Value::Table(env_tbl));
         }
@@ -177,7 +184,7 @@ pub(super) fn render_mesh_config(cfg: &MeshSuiteConfig, command: Option<&str>) -
         let models = cfg
             .models
             .iter()
-            .map(|m| expand_env_toml(toml::Value::Table(m.clone())))
+            .map(|m| expand_env_toml(toml::Value::Table(m.clone()), repo_root))
             .collect::<Result<Vec<_>>>()?;
         root.insert("models".into(), toml::Value::Array(models));
     }
@@ -187,7 +194,7 @@ pub(super) fn render_mesh_config(cfg: &MeshSuiteConfig, command: Option<&str>) -
                 !root.contains_key(key),
                 "suite config table '{key}' collides with a generated key"
             );
-            root.insert(key.clone(), expand_env_toml(value.clone())?);
+            root.insert(key.clone(), expand_env_toml(value.clone(), repo_root)?);
         }
     }
     toml::to_string_pretty(&root).context("serialize generated mesh-llm config.toml")

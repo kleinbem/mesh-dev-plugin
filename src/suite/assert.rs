@@ -246,27 +246,72 @@ pub(super) fn check_json_assertion(
     Ok(())
 }
 
+/// Resolve the suite root directory used for `${REPO_ROOT}` expansions:
+/// 1. Explicit `REPO_ROOT` environment variable, when set and non-empty.
+/// 2. Parent directory of the suite file's `suites/` folder (e.g. `$out/share/mesh-dev`
+///    in Nix store installs or the git checkout root).
+/// 3. `<prefix>/share/mesh-dev` next to the running `mesh-dev` binary, when present.
+/// 4. Compile-time `CARGO_MANIFEST_DIR`.
+pub(super) fn resolve_suite_repo_root(suite_path: Option<&std::path::Path>) -> String {
+    let env_override = std::env::var("REPO_ROOT").ok();
+    resolve_suite_repo_root_with(suite_path, env_override.as_deref())
+}
+
+pub(super) fn resolve_suite_repo_root_with(
+    suite_path: Option<&std::path::Path>,
+    env_override: Option<&str>,
+) -> String {
+    if let Some(explicit) = env_override.map(str::trim)
+        && !explicit.is_empty()
+    {
+        return explicit.to_string();
+    }
+    if let Some(path) = suite_path {
+        let abs = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map(|cwd| cwd.join(path))
+                .unwrap_or_else(|_| path.to_path_buf())
+        };
+        if let Some(root) = abs.parent().and_then(std::path::Path::parent)
+            && (root.join("fixtures").is_dir() || root.join("suites").is_dir())
+        {
+            return root.display().to_string();
+        }
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(prefix) = exe.parent().and_then(std::path::Path::parent)
+    {
+        let share = prefix.join("share").join("mesh-dev");
+        if share.is_dir() {
+            return share.display().to_string();
+        }
+    }
+    env!("CARGO_MANIFEST_DIR").to_string()
+}
+
 /// Expand `${VAR}` in TOML strings from the runner's environment.
-pub(super) fn expand_env_toml(value: toml::Value) -> Result<toml::Value> {
+pub(super) fn expand_env_toml(value: toml::Value, repo_root: &str) -> Result<toml::Value> {
     Ok(match value {
-        toml::Value::String(s) => toml::Value::String(expand_env_str(&s)?),
+        toml::Value::String(s) => toml::Value::String(expand_env_str(&s, repo_root)?),
         toml::Value::Array(items) => toml::Value::Array(
             items
                 .into_iter()
-                .map(expand_env_toml)
+                .map(|item| expand_env_toml(item, repo_root))
                 .collect::<Result<Vec<_>>>()?,
         ),
         toml::Value::Table(table) => toml::Value::Table(
             table
                 .into_iter()
-                .map(|(k, v)| Ok((k, expand_env_toml(v)?)))
+                .map(|(k, v)| Ok((k, expand_env_toml(v, repo_root)?)))
                 .collect::<Result<toml::Table>>()?,
         ),
         other => other,
     })
 }
 
-fn expand_env_str(input: &str) -> Result<String> {
+fn expand_env_str(input: &str, repo_root: &str) -> Result<String> {
     let mut out = String::with_capacity(input.len());
     let mut rest = input;
     while let Some(start) = rest.find("${") {
@@ -276,13 +321,16 @@ fn expand_env_str(input: &str) -> Result<String> {
             .find('}')
             .ok_or_else(|| anyhow!("unterminated ${{ in {input:?}"))?;
         let name = &after[..end];
-        let value = match std::env::var(name) {
-            Ok(v) => v,
-            Err(_) if name == "REPO_ROOT" => env!("CARGO_MANIFEST_DIR").to_string(),
-            Err(e) => {
-                return Err(e).with_context(|| {
-                    format!("environment variable {name} (used in suite config) is unset")
-                });
+        let value = if name == "REPO_ROOT" {
+            repo_root.to_string()
+        } else {
+            match std::env::var(name) {
+                Ok(v) => v,
+                Err(e) => {
+                    return Err(e).with_context(|| {
+                        format!("environment variable {name} (used in suite config) is unset")
+                    });
+                }
             }
         };
         out.push_str(&value);
