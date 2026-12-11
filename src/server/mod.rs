@@ -5,6 +5,7 @@ pub mod openai;
 pub mod routes;
 pub mod streaming;
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
 
@@ -39,6 +40,8 @@ pub struct AppState {
     pub inspector: Inspector,
     pub permits: Arc<Semaphore>,
     pub simulate_ram_mb: usize,
+    /// Sizes advertised as `parameter_count_b` in `/v1/models`, by model id.
+    pub model_sizes_b: BTreeMap<String, f64>,
     prepared_models: Arc<StdRwLock<Vec<PreparedManagedModel>>>,
     unload_count: Arc<AtomicU64>,
     simulated_ram: Arc<StdMutex<Vec<u8>>>,
@@ -85,6 +88,7 @@ impl AppState {
             inspector,
             permits: Arc::new(Semaphore::new(max_concurrency)),
             simulate_ram_mb,
+            model_sizes_b: BTreeMap::new(),
             prepared_models: Arc::new(StdRwLock::new(Vec::new())),
             unload_count: Arc::new(AtomicU64::new(0)),
             simulated_ram: Arc::new(StdMutex::new(Vec::new())),

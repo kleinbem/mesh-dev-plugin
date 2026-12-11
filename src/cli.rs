@@ -133,6 +133,17 @@ pub struct DevArgs {
     )]
     pub max_concurrency: usize,
 
+    /// Size to advertise for a model, as `MODEL=BILLIONS` (repeatable or comma-separated), e.g.
+    /// `dev/echo=32`. The host reads it from `/v1/models` as `parameter_count_b`; `MoA` convenes a
+    /// committee only when a member is 10B or larger, and an unsized model counts as small.
+    #[arg(
+        long = "model-size-b",
+        env = "MESH_DEV_MODEL_SIZES_B",
+        value_delimiter = ',',
+        value_parser = parse_model_size_b
+    )]
+    pub model_sizes_b: Vec<(String, f64)>,
+
     /// Optional per-token delay in milliseconds applied to streaming `dev/echo` and slow SSE pacing
     /// (e.g. `500` to simulate a 2 tok/s node vs a fast peer in a 2-node mesh).
     #[arg(long, env = "MESH_DEV_TOKEN_DELAY_MS", default_value_t = 0)]
@@ -239,6 +250,7 @@ impl Default for DevArgs {
             plugin_name: "mesh-dev".to_string(),
             models: Vec::new(),
             max_concurrency: 1,
+            model_sizes_b: Vec::new(),
             token_delay_ms: 0,
             startup_delay_secs: 0,
             startup_delay_ms: 0,
@@ -261,6 +273,25 @@ impl Default for DevArgs {
             simulate_ram_mb: 0,
         }
     }
+}
+
+/// Parse one `MODEL=BILLIONS` pair; the size must be a positive finite number.
+fn parse_model_size_b(value: &str) -> Result<(String, f64), String> {
+    let (model, size) = value
+        .split_once('=')
+        .ok_or_else(|| format!("expected MODEL=BILLIONS, got {value:?}"))?;
+    let model = model.trim();
+    if model.is_empty() {
+        return Err(format!("missing model id in {value:?}"));
+    }
+    let size: f64 = size
+        .trim()
+        .parse()
+        .map_err(|err| format!("invalid size in {value:?}: {err}"))?;
+    if !size.is_finite() || size <= 0.0 {
+        return Err(format!("size in {value:?} must be a positive number"));
+    }
+    Ok((model.to_string(), size))
 }
 
 impl DevArgs {
@@ -333,5 +364,45 @@ mod tests {
             panic!("expected Plugin subcommand");
         };
         assert!(dev.enable_request_transform);
+    }
+
+    #[test]
+    fn model_size_flag_takes_model_billions_pairs() {
+        let cli = Cli::try_parse_from([
+            "mesh-dev",
+            "plugin",
+            "--model-size-b",
+            "dev/echo=32,dev/slow-sse-1tps=14.5",
+            "--model-size-b",
+            " dev/mem-probe = 70 ",
+        ])
+        .expect("parse --model-size-b");
+        let Some(Command::Plugin { dev }) = cli.command else {
+            panic!("expected Plugin subcommand");
+        };
+        assert_eq!(
+            dev.model_sizes_b,
+            vec![
+                ("dev/echo".to_string(), 32.0),
+                ("dev/slow-sse-1tps".to_string(), 14.5),
+                ("dev/mem-probe".to_string(), 70.0),
+            ]
+        );
+
+        for bad in [
+            "dev/echo",
+            "=32",
+            "dev/echo=",
+            "dev/echo=big",
+            "dev/echo=0",
+            "dev/echo=-1",
+            "dev/echo=inf",
+            "dev/echo=NaN",
+        ] {
+            assert!(
+                Cli::try_parse_from(["mesh-dev", "plugin", "--model-size-b", bad]).is_err(),
+                "accepted {bad:?}"
+            );
+        }
     }
 }

@@ -1,0 +1,32 @@
+name = "14-moa-sized-committee"
+description = "Two sized dev models (32B, 14B) behind the built-in mesh-moa plugin: the host advertises the sizes the plugin's /v1/models states, and `mesh` convenes a real committee instead of the all-small direct route."
+
+[mesh]
+# MoA drafts on both models at once, so one in-flight request per plugin isn't enough.
+plugin_args = [
+  "--models", "dev/echo,dev/env-probe",
+  "--model-size-b", "dev/echo=32,dev/env-probe=14",
+  "--max-concurrency", "4",
+]
+
+[[mesh.extra_plugins]]
+name = "mesh-moa"
+
+[[step]]
+name = "host catalog carries the size dev/echo states"
+expect_status = 200
+expect_json = { "metadata.parameter_count_b" = 32.0 }
+expect_failure_note = "tracking: Mesh-LLM/mesh-llm#3359 (plugin endpoint models advertise no size before it)"
+[step.openai]
+method = "GET"
+path = "/mesh/v1/models/lookup?id=dev/echo"
+
+[[step]]
+name = "mesh convenes a committee of the sized dev models"
+expect_status = 200
+expect_headers = { "x-moa-turn" = "fanout" }
+expect_failure_note = "tracking: Mesh-LLM/mesh-llm#3359 (unsized plugin models take the all-small direct route)"
+[step.openai]
+method = "POST"
+path = "/v1/chat/completions"
+body = { model = "mesh", stream = false, messages = [{ role = "user", content = "Explain ownership in Rust." }] }

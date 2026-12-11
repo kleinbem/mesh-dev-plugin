@@ -152,6 +152,18 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
 
 ---
 
+### Bug #8 — Plugin endpoint models never have a size, so `MoA` never convenes a committee of them
+
+- **Severity**: Medium (a pool of plugin-served models always takes the all-small direct route, however large the models behind the plugin are)
+- **Location**: `mesh/crates/mesh-llm-host-runtime/src/mesh/announcements.rs` (`plugin_inference_descriptors`), `src/models/discovery.rs` (`collect_local`), `src/plugin/health.rs` (`parse_models_response`)
+- **Details**:
+  The host has no weights to measure for plugin endpoint models and read nothing about size from
+  the endpoint's `/v1/models`, so their `parameter_count_b` stays unknown. `MoA` counts an unknown
+  size as small. Plugins can now state `parameter_count_b` per `/v1/models` entry; mesh-dev does
+  with `--model-size-b MODEL=BILLIONS`.
+- **Upstream**: `upstream: Mesh-LLM/mesh-llm#3359` (draft)
+- **Reproducer**: `suites/14-moa-sized-committee.toml` (both steps XFAIL on main, pass with the fix)
+
 ## Upstream Changes Under Test
 
 ### `exclusive_gpu` handoff for on-demand native models

@@ -174,6 +174,34 @@ async fn models_endpoint_lists_all_nine_models_and_honors_http_faults() -> Resul
 }
 
 #[tokio::test]
+async fn models_endpoint_states_configured_sizes_only() -> Result<()> {
+    let srv = start_server(DevArgs {
+        models: vec!["dev/echo".into(), "dev/http-503".into()],
+        model_sizes_b: vec![("dev/echo".into(), 32.0)],
+        ..DevArgs::default()
+    })
+    .await?;
+
+    let mut s = send_raw(srv.port, "GET", "/v1/models", &[], None).await?;
+    let (status, _, body) = read_http(&mut s, Duration::from_secs(5)).await?;
+    assert_eq!(status, 200);
+    let parsed: Value = serde_json::from_str(&body)?;
+    let entry = |id: &str| {
+        parsed["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"] == id)
+            .cloned()
+            .unwrap_or_else(|| panic!("{id} missing: {body}"))
+    };
+    assert_eq!(entry("dev/echo")["parameter_count_b"], json!(32.0));
+    // An unsized model must not carry the field at all: the host reads its absence as unknown.
+    assert!(entry("dev/http-503").get("parameter_count_b").is_none());
+    Ok(())
+}
+
+#[tokio::test]
 async fn dev_echo_echoes_prompt_headers_and_redacts_auth() -> Result<()> {
     let srv = start_server(DevArgs::default()).await?;
     let payload = json!({

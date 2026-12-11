@@ -685,7 +685,7 @@ pub fn build_app_state(args: &DevArgs) -> AppState {
     };
     let faults = FaultController::new(args.unhealthy_on_start.clone(), args.total_startup_delay());
     let inspector = Inspector::new(args.ring_capacity);
-    AppState::with_simulated_ram(
+    let mut state = AppState::with_simulated_ram(
         enabled_models,
         allow_dynamic_models,
         defaults,
@@ -693,7 +693,9 @@ pub fn build_app_state(args: &DevArgs) -> AppState {
         faults,
         inspector,
         args.simulate_ram_mb,
-    )
+    );
+    state.model_sizes_b = args.model_sizes_b.iter().cloned().collect();
+    state
 }
 
 pub async fn run_mesh_plugin(dev_args: DevArgs) -> Result<()> {

@@ -84,6 +84,7 @@ See [`docs/CAPABILITY_AUDIT.md`](docs/CAPABILITY_AUDIT.md) for the complete `mes
 |---|---|---|
 | `--startup-delay-secs <N>` | `0` | Keeps plugin in `state=loading` (`GET /v1/models` → `503 loading`) for `N`s after init before exposing models (tests `ENDPOINT_STARTUP_GRACE_SECS = 30s`) |
 | `--max-concurrency <N>` | `1` | Synchronous concurrency limit returning `503` before SSE `200 OK` headers (tests spillover routing) |
+| `--model-size-b <MODEL=BILLIONS>` | unset | States a model's size as `parameter_count_b` in `/v1/models` (repeatable or comma-separated, e.g. `dev/echo=32,dev/env-probe=14`); `MoA` convenes a committee only when a member is 10B or larger (tracking: `Mesh-LLM/mesh-llm#3359`) |
 | `--token-delay-ms <MS>` | `0` | Token pacing delay on `dev/echo` / `dev/slow-sse-1tps` (e.g. `500` ms for a 2 tok/s node vs fast peer) |
 | `--enable-request-transform` | `false` | Advertise and register `request_transform.v1` pre-inference request transforms |
 | `--no-virtual-model` | `false` | Disable the `dev/virtual-echo` virtual model |
@@ -123,7 +124,7 @@ instance (temp `HOME`, non-conflicting ports, strict `mesh-llm config validate` 
 `plugin-manifest.json`):
 
 ```bash
-# Run all 12 suites against a real mesh-llm binary
+# Run all 13 suites against a real mesh-llm binary
 nix develop -c just e2e-suites /path/to/mesh-llm
 
 # Or run a specific suite directly (optionally installing a packaged release archive)
@@ -145,6 +146,7 @@ Suites in [`suites/`](suites/):
 - `10-model-assets.toml` — model asset provisioning and lookup
 - `12-alternation-and-faults.toml` — alternation and injected fault scenarios
 - `13-multinode-private-mesh.toml` — multi-node private mesh routing and inference
+- `14-moa-sized-committee.toml` — two sized dev models behind the built-in `mesh-moa` plugin convene a real committee (tracking: `Mesh-LLM/mesh-llm#3359`)
 
 ## Security Hardening
 
