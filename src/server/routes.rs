@@ -125,30 +125,24 @@ pub async fn list_models(State(state): State<AppState>) -> Response {
     }
 
     let created = unix_now_ms() / 1000;
-    let mut data: Vec<Value> = state
-        .enabled_models
-        .iter()
-        .map(|id| {
-            json!({
-                "id": id,
-                "object": "model",
-                "created": created,
-                "owned_by": "mesh-dev",
-                "availability": "ready",
-                "workload_class": "causal_generation",
-            })
-        })
-        .collect();
+    let entry = |id: &str| {
+        let mut entry = json!({
+            "id": id,
+            "object": "model",
+            "created": created,
+            "owned_by": "mesh-dev",
+            "availability": "ready",
+            "workload_class": "causal_generation",
+        });
+        if let Some(size) = state.model_sizes_b.get(id) {
+            entry["parameter_count_b"] = json!(size);
+        }
+        entry
+    };
+    let mut data: Vec<Value> = state.enabled_models.iter().map(|id| entry(id)).collect();
     for m in state.prepared_models() {
         if !state.enabled_models.iter().any(|id| id == &m.advertised_id) {
-            data.push(json!({
-                "id": m.advertised_id,
-                "object": "model",
-                "created": created,
-                "owned_by": "mesh-dev",
-                "availability": "ready",
-                "workload_class": "causal_generation",
-            }));
+            data.push(entry(&m.advertised_id));
         }
     }
 
