@@ -429,6 +429,7 @@ fn cmd_e2e_suites(root: &Path, extra_args: &[String]) -> Result<(), String> {
         "suites/10-model-assets.toml",
         "suites/12-alternation-and-faults.toml",
         "suites/13-multinode-private-mesh.toml",
+        "suites/14-moa-sized-committee.toml",
     ];
     let mut cmd = Command::new("cargo");
     cmd.current_dir(root)
