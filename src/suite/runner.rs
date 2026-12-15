@@ -306,23 +306,15 @@ pub(super) async fn run_single_suite(
     let result = async {
         let mut ctx = RunCtx::new(default_node.clone(), endpoints);
         ctx.vars.extend(extra_vars);
-        ctx.vars.insert("REPO_ROOT".into(), repo_root.clone());
         ctx.vars
             .insert("NODE_HOME".into(), tmp_home.display().to_string());
         ctx.vars.insert(
             "OWNER_CONTROL_TOKEN".into(),
             owner_control_token_path(&tmp_home).display().to_string(),
         );
-        // Required runner variables are also usable as `${VAR}` in steps.
-        for var in &spec.mesh.requires_env {
-            if let Ok(value) = std::env::var(var) {
-                ctx.vars.insert(var.clone(), value);
-            }
-        }
-        for (var, default) in &spec.mesh.env_defaults {
-            let value = std::env::var(var).unwrap_or_else(|_| default.clone());
-            ctx.vars.insert(var.clone(), value);
-        }
+        seed_runner_vars(&mut ctx.vars, &spec.mesh, &repo_root, |var| {
+            std::env::var(var).ok()
+        });
         for (idx, step) in spec.steps.iter().enumerate() {
             let step_num = idx + 1;
             let t0 = Instant::now();
@@ -387,6 +379,26 @@ pub(super) async fn run_single_suite(
         keep_log(dir, &spec.name, &default_log);
     }
     result.map(SuiteOutcome::Passed)
+}
+
+/// Makes the suite's `requires_env` and `env_defaults` runner variables usable as `${VAR}` in steps.
+fn seed_runner_vars(
+    vars: &mut BTreeMap<String, String>,
+    mesh: &MeshSuiteConfig,
+    repo_root: &str,
+    env: impl Fn(&str) -> Option<String>,
+) {
+    for var in &mesh.requires_env {
+        if let Some(value) = env(var) {
+            vars.insert(var.clone(), value);
+        }
+    }
+    for (var, default) in &mesh.env_defaults {
+        let value = env(var).unwrap_or_else(|| default.clone());
+        vars.insert(var.clone(), value);
+    }
+    // Last, so a suite that lists `REPO_ROOT` still gets the root config expansion used.
+    vars.insert("REPO_ROOT".into(), repo_root.to_string());
 }
 
 async fn execute_step_polled(step: &StepSpec, ctx: &mut RunCtx) -> Result<()> {
@@ -943,4 +955,33 @@ async fn http_request_with(
         headers,
         body,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_see_the_resolved_repo_root_even_when_a_suite_lists_it() {
+        let mesh = MeshSuiteConfig {
+            requires_env: vec!["REPO_ROOT".into(), "GGUF".into()],
+            env_defaults: BTreeMap::from([
+                ("REPO_ROOT".to_string(), "/default".to_string()),
+                ("TOKENS".to_string(), "96".to_string()),
+            ]),
+            ..Default::default()
+        };
+        let env = |var: &str| match var {
+            "REPO_ROOT" => Some(" /checkout ".to_string()),
+            "GGUF" => Some("/models/tiny.gguf".to_string()),
+            _ => None,
+        };
+
+        let mut vars = BTreeMap::new();
+        seed_runner_vars(&mut vars, &mesh, "/checkout", env);
+
+        assert_eq!(vars["REPO_ROOT"], "/checkout");
+        assert_eq!(vars["GGUF"], "/models/tiny.gguf");
+        assert_eq!(vars["TOKENS"], "96");
+    }
 }
