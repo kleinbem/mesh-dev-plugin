@@ -146,7 +146,7 @@ Suites in [`suites/`](suites/):
 - `10-model-assets.toml` — model asset provisioning and lookup
 - `12-alternation-and-faults.toml` — alternation and injected fault scenarios
 - `13-multinode-private-mesh.toml` — multi-node private mesh routing and inference
-- `14-moa-sized-committee.toml` — two sized dev models behind the built-in `mesh-moa` plugin convene a real committee (tracking: `Mesh-LLM/mesh-llm#3359`)
+- `14-moa-sized-committee.toml` — two sized dev models behind the external `mesh-moa` plugin convene a real committee; needs `MESH_MOA_BIN` pointing at a [moa-plugin](https://github.com/Mesh-LLM/moa-plugin) release binary, skipped otherwise (tracking: `Mesh-LLM/mesh-llm#3359`)
 
 ## Security Hardening
 
