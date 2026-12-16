@@ -1,7 +1,9 @@
 name = "14-moa-sized-committee"
-description = "Two sized dev models (32B, 14B) behind the built-in mesh-moa plugin: the host advertises the sizes the plugin's /v1/models states, and `mesh` convenes a real committee instead of the all-small direct route."
+description = "Two sized dev models (32B, 14B) behind the external mesh-moa plugin (Mesh-LLM/moa-plugin): the host advertises the sizes the plugin's /v1/models states, and `mesh` convenes a real committee instead of the all-small direct route."
 
 [mesh]
+# mesh-moa left the host in Mesh-LLM/mesh-llm#3355; point MESH_MOA_BIN at a released binary.
+requires_env = ["MESH_MOA_BIN"]
 # MoA drafts on both models at once, so one in-flight request per plugin isn't enough.
 plugin_args = [
   "--models", "dev/echo,dev/env-probe",
@@ -11,6 +13,7 @@ plugin_args = [
 
 [[mesh.extra_plugins]]
 name = "mesh-moa"
+command = "${MESH_MOA_BIN}"
 
 [[step]]
 name = "host catalog carries the size dev/echo states"
