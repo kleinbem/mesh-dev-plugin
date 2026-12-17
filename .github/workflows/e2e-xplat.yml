@@ -74,7 +74,15 @@ jobs:
               ;;
           esac
 
-      - name: Build mesh-llm host & install native runtime
+      # ort-sys writes into build dirs a fresh tree lacks (Windows panic otherwise).
+      # no-link: same step MeshLLM's CI runs; own step so its ORT_CACHE_DIR reaches the build.
+      - name: Prepare ONNX Runtime build directories
+        shell: bash
+        run: |
+          cd mesh-llm
+          [ ! -x scripts/prepare-ort-build-dirs.sh ] || scripts/prepare-ort-build-dirs.sh debug
+
+      - name: Build mesh-llm host & native runtime
         shell: bash
         env:
           RUSTC_WRAPPER: ""
@@ -85,11 +93,17 @@ jobs:
           [ "${{ runner.os }}" = "Windows" ] && EXE=".exe"
           cd mesh-llm
           cargo build -p mesh-llm --bin mesh-llm
-          CACHE="${{ runner.temp }}/runtime-cache"
-          mkdir -p "$CACHE"
-          ./target/debug/mesh-llm${EXE} runtime install "${{ matrix.backend }}" --cache-dir "$CACHE" --json \
-            || { echo "::warning::${{ matrix.backend }} runtime install failed, falling back to cpu"; ./target/debug/mesh-llm${EXE} runtime install cpu --cache-dir "$CACHE" --json; }
-          echo "MESH_LLM_NATIVE_RUNTIME_CACHE_DIR=$CACHE" >> "$GITHUB_ENV"
+          # mesh-llm pins unreleased Skippy main (crates say 0.80.0), so `runtime install`
+          # 404s; this fetches or builds the pinned runtime beside the binary.
+          # upstream: Mesh-LLM/mesh-llm#3410 (by design; MeshLLM's CI builds it the same way)
+          if [ -x scripts/build-skippy-runtime.sh ]; then
+            scripts/build-skippy-runtime.sh --backend "${{ matrix.backend }}" --profile debug
+          else
+            CACHE="${{ runner.temp }}/runtime-cache"
+            mkdir -p "$CACHE"
+            ./target/debug/mesh-llm${EXE} runtime install "${{ matrix.backend }}" --cache-dir "$CACHE" --json
+            echo "MESH_LLM_NATIVE_RUNTIME_CACHE_DIR=$CACHE" >> "$GITHUB_ENV"
+          fi
 
       - name: Build mesh-dev release binary
         shell: bash
