@@ -95,6 +95,7 @@ jobs:
           cargo build -p mesh-llm --bin mesh-llm
           # mesh-llm pins unreleased Skippy main (crates say 0.80.0), so `runtime install`
           # 404s; this fetches or builds the pinned runtime beside the binary.
+          # upstream: Mesh-LLM/mesh-llm#3410 (by design; MeshLLM's CI builds it the same way)
           if [ -x scripts/build-skippy-runtime.sh ]; then
             scripts/build-skippy-runtime.sh --backend "${{ matrix.backend }}" --profile debug
           else
