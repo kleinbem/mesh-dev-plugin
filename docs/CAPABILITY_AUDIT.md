@@ -11,7 +11,7 @@ binary.
 # 1. In-process Rust unit, protocol, lifecycle, security, and declarative `plugin!` DSL tests (45 tests)
 nix develop --command cargo test --locked -- --test-threads 1
 
-# 2. The declarative TOML E2E suites live against a real `mesh-llm` (suites 01-05: 111 steps)
+# 2. The declarative TOML E2E suites live against a real `mesh-llm` (suites 01-05: 112 steps)
 nix develop --command just e2e-suites /path/to/mesh-llm
 
 # 3. exclusive_gpu suites 06-09: 06-08 need a small GGUF next to a native runtime and skip without it
@@ -243,10 +243,11 @@ support for:
   keeps received sensitive header keys with value `"<redacted>"`, so key absence proves host
   stripping). Non-credential headers such as `Cookie`, `X-Owner-*`, and `X-Mesh-Control-*` are
   redacted by `dev/echo` itself rather than stripped by the external-endpoint proxy.
-- **Admission deny message redaction**: When an `openai_exchange.v1` hook denies a request,
-  `mesh-llm` returns HTTP `403` with a fixed host-owned message
-  (`"OpenAI plugin admission rejected the exchange"`, `code: "permission_denied"`) rather than
-  reflecting untrusted plugin text to clients (verified live in Suite 02 Step 38 and Suite 05 Step 18).
+- **Admission deny reason**: When an `openai_exchange.v1` hook denies a request, `mesh-llm`
+  returns HTTP `403` (or the plugin's `402`) with `code: "plugin_policy_denied"`. The node's own
+  caller reads the plugin's `reason` as `error.message`; a mesh peer (`x-mesh-peer-caller`) gets
+  the fixed host text `"OpenAI plugin admission rejected the exchange"` (Mesh-LLM/mesh-llm#3342,
+  after 0.81.0; verified live in Suite 02 Step 38 and Suite 05 Steps 18–19).
 - **Host Hugging Face cache inheritance (`HF_HUB_CACHE` / `HF_XET_CACHE`)**: `mesh-llm` resolves
   writable Hub and Xet cache directories at startup (`main.rs` ->
   `prepare_download_directories().apply_to_process_environment()`) and writes `HF_HUB_CACHE` and
@@ -275,7 +276,7 @@ support for:
    `StreamMode::Http1` and `StreamMode::RawBytes`, CSPRNG `uuid::Uuid::new_v4()` `sha256-v1` auth
    tokens, and constant-time token comparison.
 
-### Live `mesh-llm 0.80.0` Security Boundaries (`suites/05-security-boundaries.toml` — 20/20 PASS)
+### Live `mesh-llm 0.80.0` Security Boundaries (`suites/05-security-boundaries.toml` — 21/21 PASS)
 
 Verified live against real `mesh-llm 0.80.0`:
 - `allow_inference_observation = false` denies the host observation feed (`status = "not_granted"`).
@@ -283,5 +284,5 @@ Verified live against real `mesh-llm 0.80.0`:
 - `env_probe` never leaks `MESH_LLM_JOIN_TOKEN`, `OPENAI_API_KEY`, `AWS_SECRET_ACCESS_KEY`, or `GITHUB_TOKEN`.
 - OpenAI proxy strips `Authorization`, `Proxy-Authorization`, `X-Api-Key`, and `Api-Key` before plugin inference (verified by header-key absence in `dev/echo`), and `dev/echo` redacts `Cookie`, `X-Owner-Token`, and `X-Mesh-Control-Admin` while forwarding benign `X-Mesh-Dev-Nonce`.
 - `openai_exchange.v1` blocks spoofed `Set-Cookie`, cross-plugin `x-plugin-<other>-*`, un-granted `x-plugin-<self>-*`, and CRLF-injected header values while still allowing validly granted `x-plugin-6d6573682d646576-hook`.
-- Admission `Deny` returns HTTP `403 permission_denied` with a fixed host message and never reflects untrusted plugin reason strings.
+- Admission `Deny` returns HTTP `403 plugin_policy_denied` with the plugin's reason to the node's own caller and the fixed host message, never the reason, to a mesh peer caller.
 - `sha256-v1` wire-byte side streams authenticate with CSPRNG UUIDv4 tokens and verify end-to-end.
