@@ -149,17 +149,25 @@ expect_status = 200
 expect_headers = { "x-plugin-6d6573682d646576-hook" = "reset-ok" }
 
 [[step]]
-name = "admission deny sets untrusted internal reason text"
+name = "admission deny sets an operator-only reason"
 op = "set_exchange_policy"
-input = { decision = "deny", reason = "SECRET-INTERNAL-REASON-DO-NOT-REFLECT" }
+input = { decision = "deny", reason = "OPERATOR-ONLY-DENY-REASON" }
 expect_status = 200
 
+# A deny reason is for the node's operator: its own caller reads it, a mesh
+# peer gets the host's fixed text (Mesh-LLM/mesh-llm#3342, after 0.81.0).
 [[step]]
-name = "admission deny returns 403 permission_denied and never reflects untrusted plugin reason"
-openai = { method = "POST", path = "/v1/chat/completions", body = { model = "dev/echo", messages = [{ role = "user", content = "deny redaction test" }] } }
+name = "admission deny gives the node's own caller the plugin reason as plugin_policy_denied"
+openai = { method = "POST", path = "/v1/chat/completions", body = { model = "dev/echo", messages = [{ role = "user", content = "deny reason test" }] } }
 expect_status = 403
-expect_contains = ["permission_denied", "OpenAI plugin admission rejected the exchange"]
-expect_not_contains = ["SECRET-INTERNAL-REASON-DO-NOT-REFLECT"]
+expect_json = { "error.type" = "permission_error", "error.code" = "plugin_policy_denied", "error.message" = "OPERATOR-ONLY-DENY-REASON" }
+
+[[step]]
+name = "admission deny never reflects the plugin reason to a mesh peer caller"
+openai = { method = "POST", path = "/v1/chat/completions", headers = { "X-Mesh-Peer-Caller" = "1" }, body = { model = "dev/echo", messages = [{ role = "user", content = "deny redaction test" }] } }
+expect_status = 403
+expect_json = { "error.code" = "plugin_policy_denied", "error.message" = "OpenAI plugin admission rejected the exchange" }
+expect_not_contains = ["OPERATOR-ONLY-DENY-REASON"]
 
 [[step]]
 name = "reset_faults restores normal inference"

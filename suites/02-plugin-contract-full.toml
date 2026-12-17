@@ -269,7 +269,8 @@ expect_status = 200
 name = "dev/echo is denied by openai_exchange.v1 admission hook"
 openai = { method = "POST", path = "/v1/chat/completions", body = { model = "dev/echo", messages = [{ role = "user", content = "should be denied" }] } }
 expect_status = 403
-expect_contains = ["permission_denied", "OpenAI plugin admission rejected the exchange"]
+# The node's own caller reads the plugin's reason (Mesh-LLM/mesh-llm#3342, after 0.81.0).
+expect_json = { "error.type" = "permission_error", "error.code" = "plugin_policy_denied", "error.message" = "blocked by suite-02 admission hook" }
 
 [[step]]
 name = "reset_faults restores admission allow"
