@@ -247,7 +247,8 @@ support for:
   returns HTTP `403` (or the plugin's `402`) with `code: "plugin_policy_denied"`. The node's own
   caller reads the plugin's `reason` as `error.message`; a mesh peer (`x-mesh-peer-caller`) gets
   the fixed host text `"OpenAI plugin admission rejected the exchange"` (Mesh-LLM/mesh-llm#3342,
-  after 0.81.0; verified live in Suite 02 Step 38 and Suite 05 Steps 18–19).
+  after 0.81.0). Verified live in Suite 02 Step 38, Suite 05 Steps 18–19 (a loopback request
+  that only carries the peer marker) and Suite 13 Steps 5–6 (a request a joined peer node forwarded).
 - **Host Hugging Face cache inheritance (`HF_HUB_CACHE` / `HF_XET_CACHE`)**: `mesh-llm` resolves
   writable Hub and Xet cache directories at startup (`main.rs` ->
   `prepare_download_directories().apply_to_process_environment()`) and writes `HF_HUB_CACHE` and
@@ -276,13 +277,13 @@ support for:
    `StreamMode::Http1` and `StreamMode::RawBytes`, CSPRNG `uuid::Uuid::new_v4()` `sha256-v1` auth
    tokens, and constant-time token comparison.
 
-### Live `mesh-llm 0.80.0` Security Boundaries (`suites/05-security-boundaries.toml` — 21/21 PASS)
+### Live `mesh-llm` Security Boundaries (`suites/05-security-boundaries.toml` — 21/21 PASS)
 
-Verified live against real `mesh-llm 0.80.0`:
+Verified live against real `mesh-llm 0.80.0`; the admission deny steps against MeshLLM main `4014f893` (after 0.81.0):
 - `allow_inference_observation = false` denies the host observation feed (`status = "not_granted"`).
 - `allow_peer_blocks = false` rejects `peer_block` operations (`4xx/5xx`).
 - `env_probe` never leaks `MESH_LLM_JOIN_TOKEN`, `OPENAI_API_KEY`, `AWS_SECRET_ACCESS_KEY`, or `GITHUB_TOKEN`.
 - OpenAI proxy strips `Authorization`, `Proxy-Authorization`, `X-Api-Key`, and `Api-Key` before plugin inference (verified by header-key absence in `dev/echo`), and `dev/echo` redacts `Cookie`, `X-Owner-Token`, and `X-Mesh-Control-Admin` while forwarding benign `X-Mesh-Dev-Nonce`.
 - `openai_exchange.v1` blocks spoofed `Set-Cookie`, cross-plugin `x-plugin-<other>-*`, un-granted `x-plugin-<self>-*`, and CRLF-injected header values while still allowing validly granted `x-plugin-6d6573682d646576-hook`.
-- Admission `Deny` returns HTTP `403 plugin_policy_denied` with the plugin's reason to the node's own caller and the fixed host message, never the reason, to a mesh peer caller.
+- Admission `Deny` returns HTTP `403 plugin_policy_denied` with the plugin's reason to the node's own caller and the fixed host message, never the reason, to a request carrying the peer marker. Suite 13 checks the same through a joined peer node.
 - `sha256-v1` wire-byte side streams authenticate with CSPRNG UUIDv4 tokens and verify end-to-end.
