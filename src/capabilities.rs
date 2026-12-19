@@ -549,6 +549,7 @@ pub async fn handle_open_stream(
             .await
             .map_err(|e| PluginError::internal(e.to_string()))?;
         let endpoint = listener.endpoint();
+        state.inspector.record_side_stream_bound(&endpoint);
         restrict_socket_permissions(&endpoint);
         let response = listener.open_stream_response(&request);
         let instance_id = state.faults.instance_id().to_string();
@@ -598,6 +599,7 @@ pub async fn handle_open_stream(
             .await
             .map_err(|e| PluginError::internal(e.to_string()))?;
         let endpoint = listener.endpoint();
+        state.inspector.record_side_stream_bound(&endpoint);
         restrict_socket_permissions(&endpoint);
         // Cryptographically random 36-byte RFC 4122 UUIDv4 auth token for sha256-v1 handshake.
         let token = uuid::Uuid::new_v4().to_string();

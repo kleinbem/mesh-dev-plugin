@@ -174,6 +174,10 @@ pub fn build_router(state: AppState) -> Router {
 pub fn build_router_with_api_key(state: AppState, api_key: Option<String>) -> Router {
     let api = Router::new()
         .route("/v1/models", get(routes::list_models))
+        .route(
+            "/transcription/v1/models",
+            get(routes::list_transcription_models),
+        )
         .route("/v1/unload", post(routes::unload))
         .route("/v1/chat/completions", post(routes::chat_completions))
         .route("/v1/completions", post(routes::completions))

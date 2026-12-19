@@ -62,6 +62,7 @@ pub use crate::faults::{ExchangePolicy, TransformPolicy};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const DEFAULT_PLUGIN_NAME: &str = "mesh-dev";
 const ENDPOINT_ID: &str = "mesh-dev";
+const TRANSCRIPTION_ENDPOINT_ID: &str = "mesh-dev-transcription";
 
 /// Aborts a spawned background task automatically when dropped.
 pub struct AbortOnDrop(Option<JoinHandle<()>>);
@@ -259,6 +260,18 @@ pub fn build_manifest_with_options(
 
     if dev_args.enable_request_transform {
         builder = builder.item(request_transform());
+    }
+
+    if dev_args.transcription_endpoint {
+        let base = endpoint_base.strip_suffix("/v1").unwrap_or(endpoint_base);
+        builder = builder.item(
+            openai_http_inference_endpoint(
+                TRANSCRIPTION_ENDPOINT_ID,
+                format!("{base}/transcription/v1"),
+            )
+            .managed_by_plugin(true)
+            .protocol("transcription_v1"),
+        );
     }
 
     if dev_args.enable_peer_evidence_verifier {
@@ -797,6 +810,29 @@ async fn shutdown_signal() -> Result<(), String> {
 mod tests {
     use super::*;
     use mesh_llm_plugin::Plugin;
+
+    #[test]
+    fn transcription_endpoint_is_declared_only_when_asked_for() {
+        let base = "http://127.0.0.1:1/v1";
+        let plain = build_manifest_with_options(base, DEFAULT_PLUGIN_NAME, &DevArgs::default());
+        assert_eq!(plain.endpoints.len(), 1);
+
+        let args = DevArgs {
+            transcription_endpoint: true,
+            ..DevArgs::default()
+        };
+        let manifest = build_manifest_with_options(base, DEFAULT_PLUGIN_NAME, &args);
+        let endpoint = manifest
+            .endpoints
+            .iter()
+            .find(|e| e.endpoint_id == TRANSCRIPTION_ENDPOINT_ID)
+            .expect("transcription endpoint");
+        assert_eq!(endpoint.protocol.as_deref(), Some("transcription_v1"));
+        assert_eq!(
+            endpoint.address.as_deref(),
+            Some("http://127.0.0.1:1/transcription/v1")
+        );
+    }
 
     #[test]
     fn manifest_declares_managed_openai_endpoint_and_full_contract_surfaces() {
