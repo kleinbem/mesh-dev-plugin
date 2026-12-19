@@ -242,6 +242,11 @@ pub struct DevArgs {
     /// Simulated MiB of RAM allocated on first inference and freed on `POST /v1/unload` (or worker exit).
     #[arg(long, env = "MESH_DEV_SIMULATE_RAM_MB", default_value_t = 0)]
     pub simulate_ram_mb: usize,
+
+    /// Also declare a `transcription_v1` inference endpoint serving `dev/transcribe`, so a suite can
+    /// check how the host catalogs a non-chat plugin model.
+    #[arg(long, env = "MESH_DEV_TRANSCRIPTION_ENDPOINT", default_value_t = false)]
+    pub transcription_endpoint: bool,
 }
 
 impl Default for DevArgs {
@@ -271,6 +276,7 @@ impl Default for DevArgs {
             isolated_worker: false,
             idle_timeout_secs: None,
             simulate_ram_mb: 0,
+            transcription_endpoint: false,
         }
     }
 }

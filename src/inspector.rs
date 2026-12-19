@@ -234,6 +234,17 @@ pub struct InspectorStats {
     pub observation: ObservationStats,
     pub exchange: ExchangeStats,
     pub events: RuntimeEventsStats,
+    pub side_streams: SideStreamStats,
+}
+
+/// Where this plugin bound its side-stream sockets, so suites can check the host's
+/// path choice (private dir, long or empty `$TMPDIR`) on a live run.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SideStreamStats {
+    pub bound: u64,
+    pub last_endpoint: Option<String>,
+    /// A path, or a Windows pipe name; never relative to the working directory.
+    pub last_endpoint_absolute: Option<bool>,
 }
 
 struct HttpBucket {
@@ -332,6 +343,7 @@ struct InspectorInner {
     observation: ObservationBucket,
     exchange: ExchangeBucket,
     events: RuntimeEventsBucket,
+    side_streams: SideStreamStats,
 }
 
 #[derive(Clone)]
@@ -354,6 +366,7 @@ impl Inspector {
                 observation: ObservationBucket::default(),
                 exchange: ExchangeBucket::default(),
                 events: RuntimeEventsBucket::default(),
+                side_streams: SideStreamStats::default(),
             })),
         }
     }
@@ -382,6 +395,18 @@ impl Inspector {
             },
             cap,
         );
+    }
+
+    pub fn record_side_stream_bound(&self, endpoint: &str) {
+        let Ok(mut guard) = self.inner.lock() else {
+            return;
+        };
+        let absolute =
+            std::path::Path::new(endpoint).is_absolute() || endpoint.starts_with(r"\\.\pipe\");
+        let side = &mut guard.side_streams;
+        side.bound += 1;
+        side.last_endpoint = Some(endpoint.to_string());
+        side.last_endpoint_absolute = Some(absolute);
     }
 
     pub fn record_side_stream_receipt(
@@ -915,6 +940,7 @@ impl Inspector {
                     buffered_records: 0,
                     by_category: BTreeMap::new(),
                 },
+                side_streams: SideStreamStats::default(),
             };
         };
         let h = &guard.http;
@@ -966,6 +992,7 @@ impl Inspector {
                 buffered_records: ev.recent.len(),
                 by_category: ev.by_category.clone(),
             },
+            side_streams: guard.side_streams.clone(),
         }
     }
 
