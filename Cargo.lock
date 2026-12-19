@@ -772,7 +772,7 @@ dependencies = [
 [[package]]
 name = "mesh-llm-plugin"
 version = "0.81.0"
-source = "git+https://github.com/Mesh-LLM/mesh-llm.git?rev=cca8361a0515f1d2c6d7fce038ccf731331870bd#cca8361a0515f1d2c6d7fce038ccf731331870bd"
+source = "git+https://github.com/kleinbem/mesh-llm.git?rev=5481d66ee28357ac9084b201f23ae792a07edc08#5481d66ee28357ac9084b201f23ae792a07edc08"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -792,7 +792,7 @@ dependencies = [
 [[package]]
 name = "mesh-llm-plugin-config"
 version = "0.81.0"
-source = "git+https://github.com/Mesh-LLM/mesh-llm.git?rev=cca8361a0515f1d2c6d7fce038ccf731331870bd#cca8361a0515f1d2c6d7fce038ccf731331870bd"
+source = "git+https://github.com/kleinbem/mesh-llm.git?rev=5481d66ee28357ac9084b201f23ae792a07edc08#5481d66ee28357ac9084b201f23ae792a07edc08"
 dependencies = [
  "serde",
  "toml",
