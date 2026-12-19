@@ -1,0 +1,18 @@
+name = "15-side-stream-default-tmpdir"
+description = "Side streams under the runner's own TMPDIR bind at an absolute path (upstream: Mesh-LLM/mesh-llm#3318, upstream: Mesh-LLM/mesh-llm#3375)."
+
+[mesh]
+node_env = {  }
+
+[[step]]
+name = "stapled streamed GET opens an Http1 side stream"
+console_http = { method = "GET", path = "/api/plugins/mesh-dev/http/stream" }
+expect_status = 200
+expect_contains = ["stapled_stream", "\"chunk\":2", "[DONE]"]
+
+[[step]]
+name = "the side stream bound at an absolute path"
+op = "stats"
+expect_status = 200
+expect_json = { "inspector.side_streams.bound" = { gte = 1 }, "inspector.side_streams.last_endpoint_absolute" = true }
+

@@ -228,4 +228,15 @@ pub struct InspectorStats {
     pub observation: ObservationStats,
     pub exchange: ExchangeStats,
     pub events: RuntimeEventsStats,
+    pub side_streams: SideStreamStats,
+}
+
+/// Where this plugin bound its side-stream sockets, so suites can check the host's
+/// path choice (private dir, long or empty `$TMPDIR`) on a live run.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SideStreamStats {
+    pub bound: u64,
+    pub last_endpoint: Option<String>,
+    /// A path, or a Windows pipe name; never relative to the working directory.
+    pub last_endpoint_absolute: Option<bool>,
 }

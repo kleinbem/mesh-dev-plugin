@@ -1,0 +1,17 @@
+name = "17-side-stream-empty-tmpdir"
+description = "An empty TMPDIR counts as unset: the side stream binds under /tmp, not relative to the working directory."
+
+[mesh]
+node_env = { TMPDIR = "" }
+
+[[step]]
+name = "stapled streamed GET opens an Http1 side stream"
+console_http = { method = "GET", path = "/api/plugins/mesh-dev/http/stream" }
+expect_status = 200
+expect_contains = ["stapled_stream", "\"chunk\":2", "[DONE]"]
+
+[[step]]
+name = "the side stream bound at an absolute path"
+op = "stats"
+expect_status = 200
+expect_json = { "inspector.side_streams.bound" = { gte = 1 }, "inspector.side_streams.last_endpoint_absolute" = true }
