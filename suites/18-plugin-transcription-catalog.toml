@@ -1,0 +1,25 @@
+name = "18-plugin-transcription-catalog"
+description = "A plugin's transcription_v1 endpoint model is cataloged as speech recognition, as routing classifies it, and stays out of the OpenAI /v1/models list."
+
+[mesh]
+plugin_args = ["--transcription-endpoint"]
+
+[[step]]
+name = "catalog describes dev/transcribe as speech recognition"
+poll = true
+timeout_ms = 30000
+expect_status = 200
+expect_json = { "kind" = "model", "workload_class" = "speech_recognition" }
+expect_contains = ["\"transcription\""]
+expect_not_contains = ["\"chat\""]
+[step.openai]
+method = "GET"
+path = "/mesh/v1/models/lookup?id=dev/transcribe"
+
+[[step]]
+name = "dev/transcribe is not offered as a chat model in /v1/models"
+expect_status = 200
+expect_not_contains = ["dev/transcribe"]
+[step.openai]
+method = "GET"
+path = "/v1/models"

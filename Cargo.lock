@@ -771,11 +771,12 @@ dependencies = [
 
 [[package]]
 name = "mesh-llm-plugin"
-version = "0.81.0-rc.2"
-source = "git+https://github.com/Mesh-LLM/mesh-llm.git?rev=367234570ed4622da093f467bc61fcdd83eb8dde#367234570ed4622da093f467bc61fcdd83eb8dde"
+version = "0.81.0"
+source = "git+https://github.com/Mesh-LLM/mesh-llm.git?rev=e24b3666a2b24fd5f1da03bbfe80c6517018ea1b#e24b3666a2b24fd5f1da03bbfe80c6517018ea1b"
 dependencies = [
  "anyhow",
  "async-trait",
+ "libc",
  "mesh-llm-plugin-config",
  "prost",
  "prost-build",
@@ -784,13 +785,14 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
 ]
 
 [[package]]
 name = "mesh-llm-plugin-config"
-version = "0.81.0-rc.2"
-source = "git+https://github.com/Mesh-LLM/mesh-llm.git?rev=367234570ed4622da093f467bc61fcdd83eb8dde#367234570ed4622da093f467bc61fcdd83eb8dde"
+version = "0.81.0"
+source = "git+https://github.com/Mesh-LLM/mesh-llm.git?rev=e24b3666a2b24fd5f1da03bbfe80c6517018ea1b#e24b3666a2b24fd5f1da03bbfe80c6517018ea1b"
 dependencies = [
  "serde",
  "toml",

@@ -164,6 +164,40 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
 - **Upstream**: `upstream: Mesh-LLM/mesh-llm#3359` (draft)
 - **Reproducer**: `suites/14-moa-sized-committee.toml` (both steps XFAIL on main, pass with the fix; needs `MESH_MOA_BIN`, since `mesh-moa` is an external plugin after Mesh-LLM/mesh-llm#3355)
 
+### Bug #9 — The catalog describes every non-OCR plugin endpoint model as chat
+
+- **Severity**: Low (a `transcription_v1`, image-text or depth endpoint's model is listed as `kind: llm` with chat operations and offered in `/v1/models`, while routing treats it as what it is)
+- **Location**: `mesh/crates/mesh-llm-host-runtime/src/models/discovery.rs`
+- **Details**:
+  The `/mesh/v1/models` catalog built its own descriptor for plugin endpoint models and knew only
+  document OCR. mesh-dev declares a `transcription_v1` endpoint serving `dev/transcribe` with
+  `--transcription-endpoint`.
+- **Upstream**: `upstream: Mesh-LLM/mesh-llm#3442` (**Fixed** in `975a88a5a`)
+- **Reproducer**: `suites/18-plugin-transcription-catalog.toml` (both steps now assert the fixed catalog directly; requires `mesh-llm` commit `975a88a5a` / `#3442` or newer)
+
+### Bug #10 — An empty `TMPDIR` binds side-stream sockets relative to the working directory
+
+- **Severity**: Low (works while host and plugin share a working directory; leaves a socket there and fails where it isn't writable)
+- **Location**: `mesh/crates/mesh-llm-plugin/src/io.rs` (`bind_side_stream`), `mesh-llm-host-runtime/src/plugin/transport.rs` (`unix_socket_path`)
+- **Details**:
+  `std::env::temp_dir()` returns `""` for a set but empty `TMPDIR` (service units and environment
+  files produce them). The inspector's `stats` now reports `side_streams.last_endpoint` and
+  whether it is absolute.
+- **Upstream**: `upstream: Mesh-LLM/mesh-llm#3457` (**Fixed** in `ae7f814d6`)
+- **Reproducer**: `suites/17-side-stream-empty-tmpdir.toml` (now asserting an absolute path directly; requires `mesh-llm` and a `mesh-llm-plugin` pin at `ae7f814d6` / `#3457` or newer). Suites 15 and 16 cover the default and a too-long `TMPDIR` (`upstream: Mesh-LLM/mesh-llm#3318`, `#3347`, `#3375`), which pass on main.
+
+### Bug #11 — The host's plugin control socket has no short fallback beyond `TMPDIR`
+
+- **Severity**: Low (needs a deep `$HOME` and a long `TMPDIR` at once; then no plugin loads)
+- **Location**: `mesh/crates/mesh-llm-host-runtime/src/plugin/transport.rs` (`unix_socket_path`)
+- **Details**:
+  The host binds `<HOME>/.mesh-llm/run/plugins/<instance>-<name>.sock` and falls back to
+  `TMPDIR` only. When both are past `sun_path`, every plugin fails with "plugin socket path for
+  '<name>' exceeds the 107-byte AF_UNIX limit in both …". Side streams fall back to `/tmp` since
+  `Mesh-LLM/mesh-llm#3347`; the control socket doesn't.
+- **Upstream**: none yet
+- **Reproducer**: `MESH_DEV_RUN_LONG_TMPDIR=1` with `suites/16-side-stream-long-tmpdir.toml` (the node doesn't start on Linux and macOS; Windows uses pipes and passes)
+
 ## Upstream Changes Under Test
 
 ### `exclusive_gpu` handoff for on-demand native models
