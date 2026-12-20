@@ -12,7 +12,6 @@ expect_status = 200
 expect_json = { "kind" = "model", "workload_class" = "speech_recognition" }
 expect_contains = ["\"transcription\""]
 expect_not_contains = ["\"chat\""]
-expect_failure_note = "tracking: Mesh-LLM/mesh-llm#3442 (the catalog describes every non-OCR plugin model as chat before it)"
 [step.openai]
 method = "GET"
 path = "/mesh/v1/models/lookup?id=dev/transcribe"
@@ -21,7 +20,6 @@ path = "/mesh/v1/models/lookup?id=dev/transcribe"
 name = "dev/transcribe is not offered as a chat model in /v1/models"
 expect_status = 200
 expect_not_contains = ["dev/transcribe"]
-expect_failure_note = "tracking: Mesh-LLM/mesh-llm#3442"
 [step.openai]
 method = "GET"
 path = "/v1/models"

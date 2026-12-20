@@ -172,8 +172,8 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
   The `/mesh/v1/models` catalog built its own descriptor for plugin endpoint models and knew only
   document OCR. mesh-dev declares a `transcription_v1` endpoint serving `dev/transcribe` with
   `--transcription-endpoint`.
-- **Upstream**: `upstream: Mesh-LLM/mesh-llm#3442` (draft)
-- **Reproducer**: `suites/18-plugin-transcription-catalog.toml` (both steps XFAIL on main, pass with the fix)
+- **Upstream**: `upstream: Mesh-LLM/mesh-llm#3442` (**Fixed** in `975a88a5a`)
+- **Reproducer**: `suites/18-plugin-transcription-catalog.toml` (both steps now assert the fixed catalog directly; requires `mesh-llm` commit `975a88a5a` / `#3442` or newer)
 
 ### Bug #10 — An empty `TMPDIR` binds side-stream sockets relative to the working directory
 
@@ -183,8 +183,8 @@ MESH_DEV_NATIVE_GGUF=$(realpath /path/to/Qwen3-0.6B-Q4_K_M.gguf) nix develop --c
   `std::env::temp_dir()` returns `""` for a set but empty `TMPDIR` (service units and environment
   files produce them). The inspector's `stats` now reports `side_streams.last_endpoint` and
   whether it is absolute.
-- **Upstream**: `upstream: Mesh-LLM/mesh-llm#3457` (draft)
-- **Reproducer**: `suites/17-side-stream-empty-tmpdir.toml` (XFAIL on main). Suites 15 and 16 cover the default and a too-long `TMPDIR` (`upstream: Mesh-LLM/mesh-llm#3318`, `#3347`, `#3375`), which pass on main.
+- **Upstream**: `upstream: Mesh-LLM/mesh-llm#3457` (**Fixed** in `ae7f814d6`)
+- **Reproducer**: `suites/17-side-stream-empty-tmpdir.toml` (now asserting an absolute path directly; requires `mesh-llm` and a `mesh-llm-plugin` pin at `ae7f814d6` / `#3457` or newer). Suites 15 and 16 cover the default and a too-long `TMPDIR` (`upstream: Mesh-LLM/mesh-llm#3318`, `#3347`, `#3375`), which pass on main.
 
 ### Bug #11 — The host's plugin control socket has no short fallback beyond `TMPDIR`
 

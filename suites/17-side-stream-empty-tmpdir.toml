@@ -15,4 +15,3 @@ name = "the side stream bound at an absolute path"
 op = "stats"
 expect_status = 200
 expect_json = { "inspector.side_streams.bound" = { gte = 1 }, "inspector.side_streams.last_endpoint_absolute" = true }
-expect_failure_note = "tracking: Mesh-LLM/mesh-llm#3457 (std::env::temp_dir() returns \"\" for an empty TMPDIR, so the socket path is relative)"
