@@ -1,0 +1,4 @@
+# Lockfiles and declarative TOML test fixtures excluded from code-metrics hotspots
+Cargo.lock
+flake.lock
+suites/
