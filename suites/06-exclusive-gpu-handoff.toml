@@ -330,8 +330,15 @@ expect_not_contains = ['"name":"native-qwen"']
 
 # --- Selected-route policy denial (review point 3) ------------------------------------
 
+# An owner unload stays in force until an explicit load; a request doesn't lift it.
 [[step]]
-name = "native model loaded once more"
+name = "owner loads the native model again"
+console_http = { method = "POST", path = "/api/runtime/models", headers = { Authorization = "Bearer ${owner_token}" }, body = { model = "native-qwen" } }
+timeout_ms = 180000
+expect_status = 201
+
+[[step]]
+name = "native model serves again after the owner's load"
 openai = { method = "POST", path = "/v1/chat/completions", body = { model = "native-qwen", max_tokens = 4, messages = [{ role = "user", content = "load" }] } }
 timeout_ms = 180000
 expect_status = 200
