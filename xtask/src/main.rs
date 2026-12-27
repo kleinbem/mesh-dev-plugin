@@ -549,7 +549,7 @@ fn evaluate_coverage_report(report: &str) -> Result<Vec<String>, String> {
         ("src/server/mod.rs", 71.0),
         ("src/server/", 69.0),
         ("src/mesh_adapter", 65.0),
-        ("src/inspector.rs", 66.0),
+        ("src/inspector/", 66.0),
         ("src/mem_probe.rs", 65.0),
     ];
     let mut totals = vec![(0u64, 0u64); gates.len()];
@@ -801,7 +801,7 @@ src/server/openai.rs  241 43 82.16% 18 4 77.78% 219 42 80.82% 0 0 -
 src/models/mod.rs     168 40 76.19% 18 8 55.56% 191 43 77.49% 0 0 -
 src/server/mod.rs     195 59 69.74% 36 11 69.44% 208 58 72.12% 0 0 -
 src/mesh_adapter/m.rs 637 144 77.39% 48 19 60.42% 655 106 83.82% 0 0 -
-src/inspector.rs      687 195 71.62% 45 13 71.11% 771 257 66.67% 0 0 -
+src/inspector/mod.rs  687 195 71.62% 45 13 71.11% 771 257 66.67% 0 0 -
 src/mem_probe.rs      299 100 66.55% 33 8 75.76% 288 80 72.22% 0 0 -
 ";
         let summary = evaluate_coverage_report(sample_cov).expect("gates should pass");
