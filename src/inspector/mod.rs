@@ -713,9 +713,10 @@ impl Inspector {
                 backpressure_503: h.backpressure_503,
                 buffered_records: h.recent.len(),
                 per_model: h.per_model.clone(),
-                avg_ttft_ms: (h.ttft_count > 0).then(|| h.ttft_sum_ms as f64 / h.ttft_count as f64),
+                avg_ttft_ms: (h.ttft_count > 0)
+                    .then_some(h.ttft_sum_ms as f64 / h.ttft_count as f64),
                 avg_duration_ms: (h.total_requests > 0)
-                    .then(|| h.duration_sum_ms as f64 / h.total_requests as f64),
+                    .then_some(h.duration_sum_ms as f64 / h.total_requests as f64),
             },
             observation: ObservationStats {
                 status: o.status.clone(),
