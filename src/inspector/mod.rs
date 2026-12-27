@@ -109,6 +109,7 @@ struct InspectorInner {
     observation: ObservationBucket,
     exchange: ExchangeBucket,
     events: RuntimeEventsBucket,
+    side_streams: SideStreamStats,
 }
 
 #[derive(Clone)]
@@ -131,6 +132,7 @@ impl Inspector {
                 observation: ObservationBucket::default(),
                 exchange: ExchangeBucket::default(),
                 events: RuntimeEventsBucket::default(),
+                side_streams: SideStreamStats::default(),
             })),
         }
     }
@@ -159,6 +161,18 @@ impl Inspector {
             },
             cap,
         );
+    }
+
+    pub fn record_side_stream_bound(&self, endpoint: &str) {
+        let Ok(mut guard) = self.inner.lock() else {
+            return;
+        };
+        let absolute =
+            std::path::Path::new(endpoint).is_absolute() || endpoint.starts_with(r"\\.\pipe\");
+        let side = &mut guard.side_streams;
+        side.bound += 1;
+        side.last_endpoint = Some(endpoint.to_string());
+        side.last_endpoint_absolute = Some(absolute);
     }
 
     pub fn record_side_stream_receipt(

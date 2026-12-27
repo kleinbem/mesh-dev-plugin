@@ -1,0 +1,19 @@
+name = "16-side-stream-long-tmpdir"
+description = "A TMPDIR too long for sun_path (an existing /tmp/./././... path) falls back to a short dir instead of failing the bind (upstream: Mesh-LLM/mesh-llm#3347). Opt-in: the suite's long node HOME plus this TMPDIR also leave the host's plugin control socket without a path that fits (audit bug #11), so mesh-llm loads no plugin on Linux and macOS."
+
+[mesh]
+requires_env = ["MESH_DEV_RUN_LONG_TMPDIR"]
+node_env = { TMPDIR = "/tmp/./././././././././././././././././././././././././././././././././././././././././././././././././././././././././././." }
+
+[[step]]
+name = "stapled streamed GET opens an Http1 side stream"
+console_http = { method = "GET", path = "/api/plugins/mesh-dev/http/stream" }
+expect_status = 200
+expect_contains = ["stapled_stream", "\"chunk\":2", "[DONE]"]
+
+[[step]]
+name = "the side stream bound at an absolute path"
+op = "stats"
+expect_status = 200
+expect_json = { "inspector.side_streams.bound" = { gte = 1 }, "inspector.side_streams.last_endpoint_absolute" = true }
+

@@ -156,6 +156,27 @@ pub async fn list_models(State(state): State<AppState>) -> Response {
         .into_response()
 }
 
+/// The model list of the optional `transcription_v1` endpoint (`--transcription-endpoint`).
+pub async fn list_transcription_models() -> Response {
+    (
+        StatusCode::OK,
+        Json(json!({
+            "object": "list",
+            "data": [{
+                "id": TRANSCRIPTION_MODEL_ID,
+                "object": "model",
+                "created": unix_now_ms() / 1000,
+                "owned_by": "mesh-dev",
+                "availability": "ready",
+                "workload_class": "speech_recognition",
+            }],
+        })),
+    )
+        .into_response()
+}
+
+pub const TRANSCRIPTION_MODEL_ID: &str = "dev/transcribe";
+
 fn default_model_if_empty(state: &AppState, model: String) -> String {
     if model.trim().is_empty() {
         state

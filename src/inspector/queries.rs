@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use super::{
     ExchangeBucket, ExchangeStats, HttpBucket, HttpStats, InspectRecentResponse, InspectSource,
     Inspector, InspectorStats, ObservationBucket, ObservationInspectSlice, ObservationStats,
-    RuntimeEventsBucket, RuntimeEventsStats,
+    RuntimeEventsBucket, RuntimeEventsStats, SideStreamStats,
 };
 
 impl Inspector {
@@ -152,6 +152,7 @@ impl Inspector {
                     buffered_records: 0,
                     by_category: BTreeMap::new(),
                 },
+                side_streams: SideStreamStats::default(),
             };
         };
         let h = &guard.http;
@@ -204,6 +205,7 @@ impl Inspector {
                 buffered_records: ev.recent.len(),
                 by_category: ev.by_category.clone(),
             },
+            side_streams: guard.side_streams.clone(),
         }
     }
 

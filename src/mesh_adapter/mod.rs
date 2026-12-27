@@ -35,6 +35,7 @@ pub use plugin::{build_plugin, build_plugin_with_managed};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const DEFAULT_PLUGIN_NAME: &str = "mesh-dev";
 const ENDPOINT_ID: &str = "mesh-dev";
+const TRANSCRIPTION_ENDPOINT_ID: &str = "mesh-dev-transcription";
 
 /// Aborts a spawned background task automatically when dropped.
 pub struct AbortOnDrop(Option<JoinHandle<()>>);
@@ -182,6 +183,29 @@ mod tests {
     use super::*;
     use crate::capabilities::VIRTUAL_MODEL_ID;
     use mesh_llm_plugin::Plugin;
+
+    #[test]
+    fn transcription_endpoint_is_declared_only_when_asked_for() {
+        let base = "http://127.0.0.1:1/v1";
+        let plain = build_manifest_with_options(base, DEFAULT_PLUGIN_NAME, &DevArgs::default());
+        assert_eq!(plain.endpoints.len(), 1);
+
+        let args = DevArgs {
+            transcription_endpoint: true,
+            ..DevArgs::default()
+        };
+        let manifest = build_manifest_with_options(base, DEFAULT_PLUGIN_NAME, &args);
+        let endpoint = manifest
+            .endpoints
+            .iter()
+            .find(|e| e.endpoint_id == TRANSCRIPTION_ENDPOINT_ID)
+            .expect("transcription endpoint");
+        assert_eq!(endpoint.protocol.as_deref(), Some("transcription_v1"));
+        assert_eq!(
+            endpoint.address.as_deref(),
+            Some("http://127.0.0.1:1/transcription/v1")
+        );
+    }
 
     #[test]
     fn manifest_declares_managed_openai_endpoint_and_full_contract_surfaces() {

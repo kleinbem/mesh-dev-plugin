@@ -49,7 +49,7 @@ clap = { version = "4", features = ["derive", "env"] }
 dirs = "7"
 futures-util = "0.3"
 hex = "0.4"
-mesh-llm-plugin = { git = "https://github.com/Mesh-LLM/mesh-llm.git", rev = "367234570ed4622da093f467bc61fcdd83eb8dde" }
+mesh-llm-plugin = { git = "https://github.com/Mesh-LLM/mesh-llm.git", rev = "e24b3666a2b24fd5f1da03bbfe80c6517018ea1b" }
 rmcp = { version = "3", features = ["server"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }

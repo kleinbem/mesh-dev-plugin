@@ -24,7 +24,7 @@ use super::args::{
     InjectHttpFaultArgs, InspectRecentArgs, PeerBlockArgs, PublishStatusArgs, SendChannelArgs,
     SetKeepMemoryArgs, SetModelOverrideArgs,
 };
-use super::{DEFAULT_PLUGIN_NAME, ENDPOINT_ID};
+use super::{DEFAULT_PLUGIN_NAME, ENDPOINT_ID, TRANSCRIPTION_ENDPOINT_ID};
 
 /// Build the static `PluginManifest` for `mesh-dev`.
 pub fn build_manifest(endpoint_base: &str) -> proto::PluginManifest {
@@ -201,6 +201,18 @@ pub fn build_manifest_with_options(
 
     if dev_args.enable_request_transform {
         builder = builder.item(request_transform());
+    }
+
+    if dev_args.transcription_endpoint {
+        let base = endpoint_base.strip_suffix("/v1").unwrap_or(endpoint_base);
+        builder = builder.item(
+            openai_http_inference_endpoint(
+                TRANSCRIPTION_ENDPOINT_ID,
+                format!("{base}/transcription/v1"),
+            )
+            .managed_by_plugin(true)
+            .protocol("transcription_v1"),
+        );
     }
 
     if dev_args.enable_peer_evidence_verifier {

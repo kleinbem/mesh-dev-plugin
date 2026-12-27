@@ -202,6 +202,22 @@ async fn models_endpoint_states_configured_sizes_only() -> Result<()> {
 }
 
 #[tokio::test]
+async fn transcription_endpoint_lists_a_speech_recognition_model() -> Result<()> {
+    let srv = start_server(DevArgs::default()).await?;
+
+    let mut s = send_raw(srv.port, "GET", "/transcription/v1/models", &[], None).await?;
+    let (status, _, body) = read_http(&mut s, Duration::from_secs(5)).await?;
+    assert_eq!(status, 200);
+    let parsed: Value = serde_json::from_str(&body)?;
+    let models = parsed["data"].as_array().expect("data array");
+    assert_eq!(models.len(), 1, "{body}");
+    assert_eq!(models[0]["id"], "dev/transcribe");
+    // The host matches a transcription_v1 endpoint's models by this class.
+    assert_eq!(models[0]["workload_class"], "speech_recognition");
+    Ok(())
+}
+
+#[tokio::test]
 async fn dev_echo_echoes_prompt_headers_and_redacts_auth() -> Result<()> {
     let srv = start_server(DevArgs::default()).await?;
     let payload = json!({
